@@ -1,22 +1,24 @@
 [sensfunc]
+    # Offline ALFOSC UVIS tuning, using PypeIt 3.0 parameter names.
     algorithm = UVIS
+    use_flat = False
+    extrap_blu = 0.1
+    extrap_red = 0.1
     mask_hydrogen_lines = True
     mask_helium_lines = True
-    hydrogen_mask_wid = 5.0
+    hydrogen_mask_wid = 2.0
     polyorder=11
-    samp_fact = 1.
-    #extrap_blu = 0.3
-    #extrap_red = 0.5
+    samp_fact = 1.5
     [[UVIS]]
         std_file = None
         std_obj_id = None
         sensfunc = None
         extinct_correct = True
+        extinct_file = closest
         telluric_correct = False
         telluric = False
         polycorrect = True
         polyfunc = False
         nresln = 10
-        resolution = 500
+        resolution = 300
         trans_thresh = 0.95
-    [[IR]]
