@@ -4,6 +4,9 @@ import click
 import numpy as np
 import os
 import astropy.table as table
+from importlib.metadata import PackageNotFoundError, version
+from packaging.version import Version
+import tempfile
 
 
 @click.command()
@@ -13,8 +16,15 @@ import astropy.table as table
 @click.argument('spectra', nargs=-1)
 
 def main(spectra, output, objid, overwrite):
-    if len(spectra) < 2:
-        raise ValueError('Need at least two input spectra!')
+    if not spectra:
+        raise click.UsageError('Provide at least one input spectrum.')
+    if len(spectra) == 1:
+        try:
+            pypeit_version = Version(version('pypeit'))
+        except PackageNotFoundError as exc:
+            raise click.ClickException('PypeIt is not installed; activate the not-drp environment.') from exc
+        if pypeit_version < Version('3.0.0'):
+            raise click.ClickException('Single-exposure processing requires the supported PypeIt 3.0 environment.')
 
     if os.path.isfile(output):
         if overwrite == False:
@@ -46,29 +56,35 @@ def main(spectra, output, objid, overwrite):
             print(msg)
         
 
-        elif len(cat) == 1:
+        elif len(cat) == 1 and objid is None:
             _objid = 0
 
+        if len(cat) == 0:
+            raise click.ClickException('No extracted objects in %s' % fname_txt)
         try:
-            objids.append(cat['name'][int(_objid)])
-
-        except ValueError:
+            index = int(_objid)
+        except (ValueError, TypeError):
             if _objid not in cat['name']:
-                raise ValueError('objid %s not found in catalog %s' % (_objid, fname_txt))
+                raise click.ClickException('objid %s not found in catalog %s' % (_objid, fname_txt))
             objids.append(_objid)
+        else:
+            if not 0 <= index < len(cat):
+                raise click.ClickException('objid %s is out of range in %s' % (_objid, fname_txt))
+            objids.append(cat['name'][index])
         
 
-    with open('combine.par', 'w') as f:
-        f.write('[coadd1d]\n')
-        f.write('coaddfile=%s\n' % output)
-        f.write('\n')
-        f.write('coadd1d read\n')
-        f.write('filename | obj_id\n')
-        for spec, objid in zip(spectra, objids):
-            f.write('  %s | %s\n' % (spec, objid))
-        f.write('coadd1d end\n')
-    
-    subprocess.run(['pypeit_coadd_1dspec', 'combine.par'])
+    # Keep concurrent runs from sharing or overwriting their input parameter file.
+    with tempfile.TemporaryDirectory(prefix='not-drp-coadd-') as tmpdir:
+        config = os.path.join(tmpdir, 'combine.par')
+        with open(config, 'w') as f:
+            f.write('[coadd1d]\n')
+            f.write('coaddfile=%s\n' % os.path.abspath(output))
+            f.write('\ncoadd1d read\nfilename | obj_id\n')
+            for spec, selected_objid in zip(spectra, objids):
+                f.write('  %s | %s\n' % (os.path.abspath(spec), selected_objid))
+            f.write('coadd1d end\n')
+        subprocess.run(['pypeit_coadd_1dspec', config,
+                        '--par_outfile', os.path.abspath(output) + '.coadd1d.par'], check=True)
 
 if __name__ == '__main__':
     main()
