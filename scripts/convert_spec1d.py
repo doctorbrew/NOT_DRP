@@ -6,6 +6,26 @@ from   misc import bcolors
 from   plotsettings import *
 from   standard_libraries import *
 
+def prepare_spectrum(data):
+    """Keep valid extracted pixels and return sorted fluxes with 1-sigma errors."""
+    wave_column = 'OPT_WAVE' if 'OPT_WAVE' in data.colnames else 'wave'
+    flux_column = 'OPT_FLAM' if 'OPT_FLAM' in data.colnames else 'flux'
+    ivar_column = 'OPT_FLAM_IVAR' if 'OPT_FLAM_IVAR' in data.colnames else 'ivar'
+    wave, flux, ivar = [
+        np.ma.asarray(data[column], dtype=float).filled(np.nan)
+        for column in (wave_column, flux_column, ivar_column)
+    ]
+    good = np.isfinite(wave) & np.isfinite(flux) & np.isfinite(ivar) & (ivar > 0)
+    mask_column = 'OPT_MASK' if wave_column == 'OPT_WAVE' else 'mask'
+    if mask_column in data.colnames:
+        good &= np.ma.asarray(data[mask_column], dtype=bool).filled(False)
+    if not np.any(good):
+        raise ValueError('Spectrum contains no valid pixels with positive inverse variance.')
+    result = data[good].copy()
+    result['err'] = 1.0 / np.sqrt(ivar[good])
+    result.sort(wave_column)
+    return result, wave_column, flux_column
+
 def create_header(param_file, obs_name, red_name):
 
     # Convert the Pypeit parameter file into a table and only keep the science files.
@@ -29,10 +49,9 @@ def create_header(param_file, obs_name, red_name):
 
     # Sanity check: Reduction includes only data of 1 object and 1 setup
 
-    if len(np.unique(table_pypeit['target'])) != 1 | len(np.unique(table_pypeit['decker'])) != 1 | len(np.unique(table_pypeit['dispname'])) != 1:
-        print(table_pypeit)
-        print(bcolors.FAIL + 'ERROR: Dataset contains observations of multiple objects or observing modes.' + bcolors.ENDC)
-        sys.exit()
+    if any(len(np.unique(table_pypeit[column])) != 1
+           for column in ('target', 'decker', 'dispname')):
+        raise ValueError('Dataset contains observations of multiple objects or observing modes.')
 
     # Get a list of all science file that were created
 
@@ -61,7 +80,6 @@ def create_header(param_file, obs_name, red_name):
     # Build the header
 
     comments                  = {}
-    comments['HEADER']        = 'START'
     comments['OBJECT']        = table_pypeit['target'][0]
 
     # Object properties
@@ -89,9 +107,9 @@ def create_header(param_file, obs_name, red_name):
     comments['DATE-OBS']      = time.Time(min(table_pypeit['mjd']), format='mjd').isot
     comments['JD']            = np.round(time.Time(min(table_pypeit['mjd']), format='mjd').jd, 5)
     comments['MJD']           = np.round(min(table_pypeit['mjd']), 5)
-    comments['EXPTIME']       = np.sum(table_pypeit['exptime'])
+    comments['EXPTIME']       = table_pypeit['exptime'][0]
     comments['NCOMBINE']      = len(table_pypeit)
-    comments['INTTIME']       = table_pypeit['exptime'][0]
+    comments['INTTIME']       = np.sum(table_pypeit['exptime'])
     comments['SLIT']          = np.unique(table_pypeit['decker'])[0]
     comments['DISERPER']      = np.unique(table_pypeit['dispname'])[0]
     comments['BINNING']       = header_pypeit['BINNING']
@@ -118,7 +136,6 @@ def create_header(param_file, obs_name, red_name):
     for ii in range(len(reduction_history)):
         comments['HISTORY {}'.format(ii)] = reduction_history[ii]
 
-    comments['HEADER']        = 'END'
     return comments
     
 
@@ -126,8 +143,8 @@ def create_header(param_file, obs_name, red_name):
 @click.argument('fname', nargs=1, required=True)
 @click.argument('param_file', nargs=1, required=True)
 @click.option('--objid', default=None)
-@click.option('--obs-name', default='Steve Schulze')
-@click.option('--red-name', default='Steve Schulze')
+@click.option('--obs-name', default='Avinash Singh')
+@click.option('--red-name', default='Avinash Singh')
 @click.option('--wlen-min', type=float, default=4000)
 
 def main(fname, param_file, wlen_min, obs_name, red_name, objid):
@@ -167,35 +184,16 @@ def main(fname, param_file, wlen_min, obs_name, red_name, objid):
 
     # Create output files
 
+    data, wave_column, flux_column = prepare_spectrum(data)
     waves = [3000, 3250, 3500, 3850, wlen_min]
 
     for x in waves:
 
-        # Read data
-
-
-        # Select right column labels for wavelength, flux and error 
-        # PypeIt changes column names if 1D spectra were co-added
-
-        wave_column = 'OPT_WAVE'      if 'OPT_WAVE'      in data.keys() else 'wave'
-        flux_column = 'OPT_FLAM'      if 'OPT_FLAM'      in data.keys() else 'flux'
-        err_column  = 'OPT_FLAM_IVAR' if 'OPT_FLAM_IVAR' in data.keys() else 'ivar'
-
-        try:
-            data.sort('OPT_WAVE')
-        except:
-            data.sort('wave')
-
-        # Post-process
-
         # Get the data with lambda >= lambda_cut
         mask_good   = data[wave_column] >= x
-
-        # Convert inverse variance to 1-sigma error
-        data['err'] = pow(data[err_column], -0.5)
         
-        t = table.Table([data[wave_column][mask_good], data[flux_column][mask_good], data[err_column][mask_good]], names=('wave', 'flux', 'err'))
-        t.meta['comments']  = list([key + ': ' +  str(header[key]) for key in list(header.keys())]) + ['COLUMNS: WAVE FLUX FLUX_ERR']
+        t = table.Table([data[wave_column][mask_good], data[flux_column][mask_good], data['err'][mask_good]], names=('wave', 'flux', 'err'))
+        t.meta['comments']  = list([key + '=' +  str(header[key]) for key in list(header.keys())]) + ['COLUMNS: WAVE FLUX FLUX_ERR']
 
         new_fname = os.path.basename(fname).replace('.fits', '_' + str(int(x)) + '.ascii')
         t.write(new_fname, format='ascii.no_header', overwrite=True)
