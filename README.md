@@ -4,15 +4,21 @@ This data reduction pipeline is set on top of [PypeIt](https://pypeit.readthedoc
 
 # Installation
 
-Install a python 3 environment for pypeit. For instance, using pipenv and python3
+Create the dedicated Python 3.11 / PypeIt 3.0.0 environment from the repository root:
 
-> pipenv install
+```bash
+conda env create -f environment.yml
+conda activate not-drp
+```
 
-Or using anaconda
+Alternatively, install `requirements.txt` in a Python 3.11 virtual environment.
+The requirements include the script and notebook dependencies. Keep helper modules
+in `scripts/`; copying them into a global Python installation is unnecessary.
+Archive preparation also needs the external `unzip`, `dfits`, and `fitsort` commands.
 
-> conda install -c conda-forge pypeit
-
-Also install `astropy`, `ccdproc`, `click` and `jinja2`. Copy `misc.py`, `plotsettings.py` and `standard_libraries.py` to your standard python libary folder. Also install `dfits` and `fitsort`.
+PypeIt 3.0 is the supported target for single-exposure coaddition and PCA telluric
+correction. Keep older PypeIt environments for existing reductions; upgrading the
+engine does not upgrade the data model of previously reduced FITS files.
 
 # Usage
 
@@ -22,7 +28,7 @@ All commands need to be executed with the current working directory being in the
 
 If you download data from the cloud storage, store the data in `raw`and do
 
->(pipenv run) scripts/prepare_dataset.py 2020-07-07
+>scripts/prepare_dataset.py 2020-07-07
 
 This unpacks the archive and create the summary file `head.info` with all relevant header information. The file will be opened with Visual Studio. If you want to remove the archive or unnecessary directories, add the option `--cleanup`.
 
@@ -32,7 +38,7 @@ If you retrieve data from the archive
 
 Generate the PypeIt parameter files
 
-> (pipenv run) scripts/create_datasets.py 2020-07-07
+> scripts/create_datasets.py 2020-07-07
 
 This will create the relevant datasets for science and standards in datasets. Use the option `--overwrite` if you want to overwrite the previous instance.
 
@@ -41,13 +47,13 @@ Notes:
 
 ## Reducing all datasets
 
-> (pipenv run) run_pypeit datasets/2020-07-07-STD-SP2209+178.pypeit
+> run_pypeit datasets/2020-07-07-STD-SP2209+178.pypeit
 
 (same for each dataset)
 
 If you want to process multiple data sets at ones do 
 
->ls dataset/2020-07-07-*.pypeit | xargs -P 8 -n 1 run_pypeit
+>ls datasets/2020-07-07-*.pypeit | xargs -P 8 -n 1 run_pypeit
 
 The parameter `P` controls the number of parallel sessions.
 
@@ -62,13 +68,13 @@ Notes:
 
 This will automatically match all standard star targets that were reduced (or try to anyway).
 
-> (pipenv run) scripts/create_sensfunc.py 2020-07-07
+> scripts/create_sensfunc.py 2020-07-07
 
 This will create a new sensitivity file for the MJD and place it into sens. Use the option `--overwrite` if you want to overwrite the previous instance.
 
 If you want to inspect the sensitivity function at a later stage do
 
-> (pipenv run) scripts/plot_sens.py sens/59038.2281.fits
+> scripts/plot_sens.py sens/59038.2281.fits
 
 Notes:
 * Inspect the flux calibration very carefully. The regions at ~4000 Å and >9000 Å can be challenging. To tweak the flux calibration, modify the options `polyorder`, `hydrogen_mask_wid` in `etc/sensfunc.par`.
@@ -77,7 +83,7 @@ Notes:
 
 This will automatically search for the correct sens file in the sens dir and apply it to the spectra.
 
-> (pipenv run) scripts/apply_fluxcal.py sci/2020-07-07-*/spec1d*.fits
+> scripts/apply_fluxcal.py sci/2020-07-07-*/spec1d*.fits
 
 If you have multiple objects, you can speed this up via
 
@@ -88,30 +94,49 @@ Notes:
 
 ## Inspecting spectra
 
-> (pipenv run) pypeit_show_1dspec sci/*/spec1d_ALDg070110-ZTF20abfehpe_ALFOSC_2020Jul08T000441.463.fits --flux
+> pypeit_show_1dspec sci/*/spec1d_ALDg070110-ZTF20abfehpe_ALFOSC_2020Jul08T000441.463.fits --flux
 
 To plot SNR over wavelength for a spec
-> (pipenv run) scripts/plot_snr.py sci/*/spec1d_ALDg070088-ZTF18acqugen_ALFOSC_2020Jul07T221416.630.fits
+> scripts/plot_snr.py sci/*/spec1d_ALDg070088-ZTF18acqugen_ALFOSC_2020Jul07T221416.630.fits
 
 Notes:
-* If more than one object was identified, use the option `--exten ` to choose object of interest.
+* For `plot_snr.py`, use `--objid` to select the FITS extension (default: 1).
 
 
 ## Combining spectra
 
-> (pipenv run) scripts/combine_spectra.py -o ztf20aau_combine.fits sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009*.fits
+> scripts/combine_spectra.py -o ztf20aau_combine.fits sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009*.fits
 
 Will combine the spec1d frames into the destination file specified with `-o`
+
+One input exposure is also accepted with PypeIt 3.0. It follows PypeIt's normal
+coadd path and produces its standard output format, including pixel masks.
+`scripts/combinenew_spectra.py` is a compatibility entry point to the same command.
+PypeIt 1.14 rejects single-exposure coaddition and is not supported for that path.
 
 If multiple spectra are extracted, the script will automatically select the trace closest to pixel 250. You can manually select the trace using the keyword `--objid <number>`. The ID should be taken from the table shown on your screen.
 
 Use the option `--overwrite` if you want to overwrite the previous instance.
 
+## Telluric correction
+
+After flux calibration and coaddition, use the PCA configuration with PypeIt 3.0:
+
+```bash
+pypeit_tellfit combined.fits -t telluric_ALFOSC.par
+```
+
+The configuration fits a polynomial continuum over 6000–9000 Å. Its
+`resln_guess` is unset, so PypeIt estimates the initial resolving power from
+sampling. A measured value must be dimensionless `wavelength / FWHM`, with both
+quantities in the same units. The first run may download the named telluric model.
+Parameter parsing is tested; the tuning still needs inspection on your spectra.
+
 ## Converting to ASCII
 
-> (pipenv run) scripts/convert_spec1d.py sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009.fits datasets/2020-07-07-ZTF20aauoktk.pypeit
+> scripts/convert_spec1d.py sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009.fits datasets/2020-07-07-ZTF20aauoktk.pypeit
 
-Will create four text files `spec1d_ALDg07009_*.ascii` with different cut-offs in the blue. The default values are 3000, 3250, 3500, 3850 and 4000 Å. The last value can be tweaked with the keyword `--wlen-min`. The text file contain a crude header about the observation. In addition, a figure called `spec1d_ALDg07009*.pdf` is created.
+Will create five text files `spec1d_ALDg07009_*.ascii` with different cut-offs in the blue. The default values are 3000, 3250, 3500, 3850 and 4000 Å. The last value can be tweaked with the keyword `--wlen-min`. Rows are sorted by wavelength, bad pixels are excluded, and uncertainties are computed from inverse variance. The text files contain observation metadata. In addition, a figure called `spec1d_ALDg07009*.pdf` is created.
 
 The routine has two optional arguments `--obs-name` and `--red-name` to specify who performed the observations and who reduced the data. Write the name or list of names in quotation marks, e.g., `"John Doe"` or `"Jane Doe, John Doe"`.
 
@@ -120,7 +145,19 @@ If multiple spectra are in the final fits file, the script will automatically se
 
 ## Upload to Fritz
 
-Open `scripts/upload_fritz_pypeit.ipynb` and follow the instructions. To run this script you need to have an upload token. The file `scripts/upload_fritz_pynot.ipynb` is for spectra reduced with PyNOT.
+Launch `jupyter lab` from the repository root in the `not-drp` environment and
+open `upload_fritz_avinash.ipynb`. Set the data directory, observing date, target,
+and file index. Use `fritz_object_name` if the Fritz/ZTF identifier differs from
+the name recorded in the spectrum. The `NEW` and `diffTNSZTF` variants are retained
+for existing workflows; the main notebook includes their group lookup and alias
+handling. `scripts/upload_fritz_pynot.ipynb` is for spectra reduced with PyNOT.
+
+Authentication reads `os.environ["FRITZ_TOKEN"]`. Make that environment variable
+available before starting Jupyter; never paste credentials into notebook cells.
+The selected file supplies both upload contents and metadata. Both `KEY=value`
+and `KEY: value` metadata formats are accepted. Inspect the recipient groups and
+attribution before confirming an upload. Notebook outputs are cleared in the
+repository; clear them again before committing executed notebooks.
 
 In case multiple spectra were extracted one has to select the correct one with `--objid <number>` (it will print a table of options). The relevant columns look like this `SPAT0130-SLIT0250-DET01`.
 
@@ -130,3 +167,19 @@ Notes:
 # Photometry
 
 Use [PyNOT](https://github.com/jkrogager/PyNOT) for that. I still need to write the documentation for doing aperture photometry and image subtraction.
+
+The experimental offline `phot_*` scripts have not been imported into the
+supported spectroscopy workflow. The LRIS helpers remain legacy code.
+
+## Development checks
+
+```bash
+python -B -m unittest discover -s tests -v
+```
+
+The focused checks use synthetic spectra and mocked Fritz requests. They do not
+reduce observing data, fit tellurics, generate plots, or upload spectra.
+
+See [CHANGELOG.md](CHANGELOG.md) for the imported changes and the
+[audit status and illustrations](docs/audit/README.md) for findings that remain
+open. This update does not resolve the entire original audit.

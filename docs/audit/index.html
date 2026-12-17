@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOT DRP / Audit illustrations</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; font-family: var(--font-sans, system-ui); color: var(--foreground); }
+nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+button { font: inherit; border: 1px solid var(--border, gray); border-radius: var(--radius, 6px); padding: 8px 10px; cursor: pointer; color: var(--foreground); background: var(--secondary, transparent); }
+button[aria-selected="true"] { color: var(--primary-foreground, white); background: var(--primary, #333); }
+.figure { height: 550px; background: white; border-radius: var(--radius, 6px); }
+img { width: 100%; height: 100%; object-fit: contain; }
+p { line-height: 1.5; }
+.note { color: var(--muted-foreground, gray); font-size: 14px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 10px 6px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border, gray); }
+th { color: var(--muted-foreground, gray); }
+.scroll { overflow-x: auto; }
+[hidden] { display: none !important; }
+@media (max-width: 500px) { .figure { height: 330px; } }
+</style></head><body>
+<p class="note">Synthetic examples, not observing data. Blue illustrates the intended behavior; it does not mean every fix is implemented. Status below reflects this update.</p>
+<nav aria-label="Illustration sets">
+<button type="button" data-tab="0" aria-selected="true">Calibration &amp; selection</button>
+<button type="button" data-tab="1" aria-selected="false">Errors &amp; coaddition</button>
+<button type="button" data-tab="2" aria-selected="false">Provenance &amp; parameters</button>
+<button type="button" data-tab="3" aria-selected="false">Operational effects</button>
+</nav>
+<section id="plots">
+<div class="figure"><img id="figure" src="figures/calibration_and_selection.png" alt="Synthetic demonstrations of calibration mismatch, incorrect trace selection, and masked pixels"></div>
+<p id="caption">1: Science setup checks are fixed; calibration matching remains open. 2: Sensitivity matching is open. 3: Converter trace fallback is open. 4: Export pixel-quality filtering is fixed.</p>
+<p class="note">Full-resolution JPGs and vector PDFs, numerical assumptions, reproduction instructions, and the complete status matrix are included in docs/audit/README.md.</p>
+</section>
+<section id="operations" hidden>
+<div class="scroll"><table><thead><tr><th>Concern</th><th>Consequence</th><th>This update</th></tr></thead><tbody>
+<tr><td>Credentials in cells or output</td><td>Sharing the notebook can share access credentials.</td><td>Fixed: FRITZ_TOKEN and cleared outputs; authorization headers are not printed.</td></tr>
+<tr><td>Sharing-group defaults</td><td>The payload may add recipients beyond the source's existing groups.</td><td>Open: inspect the explicit notebook defaults.</td></tr>
+<tr><td>Stale preview metadata</td><td>Selected spectrum can be uploaded under another source/date.</td><td>Fixed for ASCII selection: reread the selected file and source groups.</td></tr>
+<tr><td>Ignored engine failures</td><td>A workflow can continue after a command failed.</td><td>Fixed for combination; sensitivity generation and flux calibration remain open.</td></tr>
+<tr><td>Shared combine.par</td><td>Parallel runs can replace one another's input configuration.</td><td>Fixed with per-run temporary input files. Same-output races remain unsupported.</td></tr>
+<tr><td>One observed exposure</td><td>The original wrapper rejected a valid single-input workflow.</td><td>Supported through native PypeIt 3.0 coaddition, retaining its data model and masks.</td></tr>
+<tr><td>Literal {date} cleanup paths</td><td>Requested archive cleanup may not happen.</td><td>Open: prepare_dataset.py remains unchanged.</td></tr>
+<tr><td>In-place trimming</td><td>Original pixels are lost; coordinate headers can become stale.</td><td>Open; quantitative coordinate example is panel 10.</td></tr>
+<tr><td>Unfinished LRIS</td><td>An entry point is not evidence of a complete reduction path.</td><td>Deferred, together with experimental photometry.</td></tr>
+<tr><td>Environment, tests, and CI</td><td>Unspecified dependencies and unchecked changes hinder reproducibility.</td><td>Environment specification and 23 local tests added. CI and full real-night validation remain outstanding.</td></tr>
+<tr><td>Calibration presets</td><td>Unsupported keys or misunderstood units can invalidate the intended configuration.</td><td>PypeIt 3.0 parser validation passed; scientific tuning still needs real spectra.</td></tr>
+<tr><td>Generated files and caches</td><td>Local reduction products and credentials can accidentally enter Git.</td><td>Ignore rules and directory placeholders added; notebook outputs cleared.</td></tr>
+</tbody></table></div>
+</section>
+<script>
+const entries = [
+ ['figures/calibration_and_selection.png', 'Calibration and selection', '1: Science setup checks are fixed; calibration matching remains open. 2: Sensitivity matching is open. 3: Converter trace fallback is open. 4: Export pixel-quality filtering is fixed.'],
+ ['figures/errors_coaddition_and_snr.png', 'Uncertainties, coaddition, and signal-to-noise', '5: Real export uncertainties are preserved. 6–7: PyNOT grid alignment and ratio weights remain open. 8: The S/N inverse-variance formula remains open.'],
+ ['figures/provenance_and_parameters.png', 'Provenance, coordinates, and parameter meaning', '9: Actual exposure membership remains unresolved. 10: Trimming remains unsafe. 11: Telluric parameter units are documented; the configuration leaves R unset. 12: Wavelength sorting is restored.']
+];
+document.querySelectorAll('button[data-tab]').forEach(button => button.addEventListener('click', () => {
+ const index = Number(button.dataset.tab);
+ document.querySelectorAll('button[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b === button)));
+ document.getElementById('plots').hidden = index === 3;
+ document.getElementById('operations').hidden = index !== 3;
+ if (index < 3) {
+  document.getElementById('figure').src = entries[index][0];
+  document.getElementById('figure').alt = entries[index][1];
+  document.getElementById('caption').textContent = entries[index][2];
+ }
+}));
+</script></body></html>
