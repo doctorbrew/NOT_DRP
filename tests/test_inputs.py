@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from astropy.table import Table
 from astropy.io import fits
-from scripts.spectrum_inputs import coadd_inputs, read_spectrum, contributors
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from spectrum_inputs import coadd_inputs, read_spectrum, contributors
 
 
 class Inputs(unittest.TestCase):
