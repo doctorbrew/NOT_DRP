@@ -116,16 +116,44 @@ Notes:
 
 ## Flux calibrating spectra
 
-This will automatically search for the correct sens file in the sens dir and apply it to the spectra.
+Tested with PypeIt 3.0.0. Preview selection with `--dry-run`. Automatic selection requires exactly
+one compatible response per frame. If several pass, choose a reviewed
+file with `--sensfile`. This still checks setup, age, coverage and quality.
+For example, replace the example paths with your own.
 
-> (pipenv run) scripts/apply_fluxcal.py sci/2020-07-07-*/spec1d*.fits
+```bash
+python scripts/apply_fluxcal.py --dry-run --sensfile sens/standard.fits sci/target/spec1d*.fits
+python scripts/apply_fluxcal.py --sensfile sens/standard.fits sci/target/spec1d*.fits
+```
 
-If you have multiple objects, you can speed this up via
+By default PypeIt fluxes spec1d files in place. Keep uncalibrated copies. Response
+checks require matching PYP_SPEC, DISPNAME and BINNING, DATE-OBS within
+`--max-hours` (default 12), and an ALFOSC standard slit at least as wide as
+the science slit. By default, every wavelength above 1 Å, including masked
+pixels from OPT and BOX, must fit the response grid because PypeIt 3
+evaluates them. Review grid extremes and extrapolated response ends manually.
 
->ls sci/2020-07-07-ZTF*/spec1d*fits | xargs -P 1 -n 1 scripts/apply_fluxcal.py
+Automatic matching checks headers and one increasing sensitivity grid.
+Grism 4 responses require positive optical zeropoints, usable standard
+coverage and, when available, a 90th percentile absolute fractional
+standard/model residual of at most 10%. Review standards individually.
 
-Notes:
-* Do not increase the value of `P`!
+For a reviewed ALFOSC Grism 4 response with incomplete coverage, use
+`--partial-dir` to write calibrated copies in a **new directory**. The
+explicit standard, slit, setup, age and quality checks still apply.
+
+```bash
+python scripts/apply_fluxcal.py --partial-dir reviewed --sensfile sens/standard.fits sci/target/spec1d*.fits
+```
+
+Only staged copies use a temporary wavelength sentinel. The published copies
+retain the input wavelengths and counts. Unsupported pixels have false masks
+and zero flux inverse variance. Never interpret their placeholder zeros as
+measurements. Read SENSBLUE and SENSRED for the response limits, and
+OPTWMIN, OPTWMAX and OPTNOUT (or BOX equivalents) for each trace. Require
+the extraction mask and positive finite flux inverse variance even inside
+those bounds. Fully covered extractions preserve the native PypeIt mask
+to avoid changing subsequent coadd grids. No extrapolation is enabled.
 
 ## Inspecting spectra
 
