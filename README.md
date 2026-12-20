@@ -107,6 +107,8 @@ If multiple spectra are extracted, the script will automatically select the trac
 
 Use the option `--overwrite` if you want to overwrite the previous instance.
 
+Compare a flux-calibrated coadd with independent ZTF photometry using the [photometry quality checks](docs/photometry_qc.md).
+
 ## Converting to ASCII
 
 > (pipenv run) scripts/convert_spec1d.py sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009.fits datasets/2020-07-07-ZTF20aauoktk.pypeit
