@@ -51,6 +51,47 @@ If you want to process multiple data sets at ones do
 
 The parameter `P` controls the number of parallel sessions.
 
+For positive-continuum ALFOSC Grism 4 spectra, use the checked reduction
+with an expected spatial position measured from the frame. For example, for
+a trace near pixel 249 in a fresh reduction directory, run
+
+```bash
+python scripts/reduce_checked.py datasets/2020-07-07-STD-SP2209+178.pypeit --spat 249
+```
+
+This opt-in PypeIt 3.0.0 preset writes a sibling `.sky.pypeit` file with
+1.0-pixel sky B-spline spacing for `-STD-` datasets and 0.6 for science.
+The input file stays intact. The command
+checks every science row against the spec1d FILENAME headers and requires
+one trace per exposure within `--radius` (default 4 pixels). An exit code
+of zero from PypeIt alone cannot establish that extraction succeeded.
+Use `--check-only` on an existing dataset to check its outputs without running
+PypeIt. For other setups or source types, inspect the extraction directly
+with the standard PypeIt workflow.
+
+For a controlled comparison, vary `--boxcar-radius` (1.5 or 2.5 arcsec)
+and `--sky-spacing` (0.6, 0.8 or 1.0 pixel) separately. The boxcar radius
+is distinct from the spatial matching tolerance `--radius`. Keep the same
+masters, standard and trace, use a fresh directory per run, and compare OPT,
+BOX, 2D sky residuals and the spatial profile. The default boxcar radius
+comes from PypeIt. A better match to an archive alone does not establish
+a better extraction.
+
+If the sky fit fails, inspect the 2D frame and select object-free regions.
+For a failed science sky fit, first try `--sky-spacing 1.0` in a fresh
+directory with the original dataset. If the slit is heavily masked, add
+`--sky-regions 5:42,58:95` **only** if those slit percentages are clear of
+sources. These ranges were tested for one central target. The runner never
+guesses sky regions or overwrites an earlier attempt. Keep the failed logs
+and check the new sky residuals and traces before calibration.
+
+The checks require increasing optimal wavelengths, positive median S/N,
+at least 90% usable samples within 4000–9000 Å and coverage of at least
+45 of 50 intervals of 100 Å. They flag more than 10% of usable optical
+samples below −5σ, even with a positive median. Bright standards also
+require median S/N above 10 and a median absolute sky to object count
+ratio of at most 10%. These provisional checks assume a positive continuum.
+
 Notes:
 * The wavelength calibration is in [vacuum](https://pypeit.readthedocs.io/en/release/calibrations/wave_calib.html).
 * Sometimes a flat is missing resulting in crashing `PypeIt`. You can use the flat from a different object. Open the relevant parameter files and copy the line with the frame type `trace,illumflat,pixelflat`.
