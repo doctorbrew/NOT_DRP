@@ -79,13 +79,20 @@ def extract_frame(hdrs, idx, frametype):
     return ret
 
 
+def validate_science_setup(summary, frame_idx):
+    """Reject exposures that cannot share one instrument configuration."""
+    for keyword in ('DETWIN1', 'ALGRNM', 'ALAPRTNM'):
+        values = summary[keyword][frame_idx]
+        if len(values) == 0 or np.any(np.ma.getmaskarray(values)) or len(np.unique(values)) != 1:
+            raise ValueError('Science frames must have one defined %s value; split the dataset by setup.' % keyword)
+    return summary['DETWIN1'][frame_idx][0]
+
+
 def produce_dataset(hdrs, frame_idx, raw_dir, day, target_name, overwrite):
 
     coords = coordinates.SkyCoord(hdrs.summary['RA'], hdrs.summary['DEC'], unit=(u.deg, u.deg))
 
-    # FIXME: this assumes one instrument configuration per target
-    assert len(np.unique(hdrs.summary['DETWIN1'][frame_idx])) == 1
-    detwin1 = hdrs.summary['DETWIN1'][frame_idx][0]
+    detwin1 = validate_science_setup(hdrs.summary, frame_idx)
 
     # list of frames to use in the pypeit template
     frames = []

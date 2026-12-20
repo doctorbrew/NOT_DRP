@@ -1,0 +1,18 @@
+[telluric]
+# PCA telluric configuration for PypeIt 3.0 (the efospec environment).
+# PypeIt 1.14 does not support teltype or PCA telluric models.
+teltype      = pca
+telgridfile  = TellPCA_3000_26000_R10000.fits
+
+objmodel     = poly          # valid options: qso, star, poly
+
+# Polynomial order for object continuum
+polyorder    = 3             # 2–4 is typical
+
+# Wavelength range to actually fit tellurics over (Angstrom)
+fit_wv_min_max = 6000., 9000.
+
+# Dimensionless resolving power R = wavelength / measured FWHM, not FWHM in Angstrom.
+# Leave unset to use PypeIt's sampling-based initial estimate. If the measured
+# FWHM is 10 Angstrom at 7500 Angstrom, for example, resln_guess would be 750.
+resln_guess  = None
