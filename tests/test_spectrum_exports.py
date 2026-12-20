@@ -38,7 +38,7 @@ class SpectrumTests(unittest.TestCase):
             try:
                 os.chdir(tmp)
                 with patch.object(Table, 'read', return_value=spectrum):
-                    main('combined.fits', 'dataset.pypeit', 4000, 'Observer', 'Reducer', None)
+                    main('combined.fits', 'dataset.pypeit', 4000, 'Observer', 'Reducer', None, no_plot=True)
                 exports = list(Path(tmp).glob('combined_*.ascii'))
                 self.assertEqual(len(exports), 5)
                 for path in exports:
@@ -83,3 +83,34 @@ class SpectrumTests(unittest.TestCase):
         header.__globals__.update(table=table, open=lambda *a, **k: io.StringIO(contents))
         with self.assertRaisesRegex(ValueError, 'multiple objects'):
             header('test.pypeit', 'Observer', 'Reducer')
+
+
+class SetupTests(unittest.TestCase):
+    def setUp(self):
+        self.validate = load_function('create_datasets.py', 'validate_science_setup')
+        self.summary = Table({'DETWIN1': ['window_a', 'window_a'],
+                              'ALGRNM': ['gr4', 'gr4'], 'ALAPRTNM': ['slit1', 'slit1']})
+
+    def test_one_setup_passes(self):
+        self.assertEqual(self.validate(self.summary, [True, True]), 'window_a')
+
+    def test_each_configuration_mismatch_fails(self):
+        for key in self.summary.colnames:
+            with self.subTest(keyword=key):
+                summary = self.summary.copy()
+                summary[key][1] = 'x'
+                with self.assertRaisesRegex(ValueError, key):
+                    self.validate(summary, [True, True])
+
+    def test_empty_selection_fails(self):
+        with self.assertRaisesRegex(ValueError, 'DETWIN1'):
+            self.validate(self.summary, [False, False])
+
+    def test_undefined_setup_fails(self):
+        self.summary['DETWIN1'] = MaskedColumn(self.summary['DETWIN1'], mask=[False, True])
+        with self.assertRaisesRegex(ValueError, 'DETWIN1'):
+            self.validate(self.summary, [True, True])
+
+
+if __name__ == '__main__':
+    unittest.main()

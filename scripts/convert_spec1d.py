@@ -136,8 +136,8 @@ def create_header(param_file, obs_name, red_name, fname=None, trace=None, parent
 @click.argument('fname', nargs=1, required=True)
 @click.argument('param_file', nargs=1, required=True)
 @click.option('--objid', default=None)
-@click.option('--obs-name', default='Steve Schulze')
-@click.option('--red-name', default='Steve Schulze')
+@click.option('--obs-name', default='Avinash Singh')
+@click.option('--red-name', default='Avinash Singh')
 @click.option('--wlen-min', type=float, default=4000)
 
 @click.option('--coadd-parent', type=click.Path(exists=True), help='Original OneSpec for telluric output.')
@@ -157,7 +157,7 @@ def main(fname, param_file, wlen_min, obs_name, red_name, objid, coadd_parent=No
         mask_good   = data[wave_column] >= x
         
         t = table.Table([data[wave_column][mask_good], data[flux_column][mask_good], data['err'][mask_good]], names=('wave', 'flux', 'err'))
-        t.meta['comments']  = list([key + ': ' +  str(header[key]) for key in list(header.keys())]) + ['COLUMNS: WAVE FLUX FLUX_ERR']
+        t.meta['comments']  = list([key + '=' +  str(header[key]) for key in list(header.keys())]) + ['COLUMNS: WAVE FLUX FLUX_ERR']
 
         new_fname = os.path.basename(fname).replace('.fits', '_' + str(int(x)) + '.ascii')
         t.write(new_fname, format='ascii.no_header', overwrite=True)
