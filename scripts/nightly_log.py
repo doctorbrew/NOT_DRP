@@ -1,0 +1,536 @@
+#!/usr/bin/env python
+"""Build a local NOT/ALFOSC observing-night log from saved reduction evidence."""
+
+import base64
+from collections import Counter
+from datetime import date, datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import NamedTemporaryFile
+from urllib.parse import quote
+import webbrowser
+
+import click
+from astropy.io import fits
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+
+if __package__:
+    from .spectrum_inputs import coadd_inputs
+else:
+    from spectrum_inputs import coadd_inputs
+
+
+def inventory(raw, issues):
+    frames, counts, files = {}, Counter(), []
+    for path in sorted(raw.glob("A*.fits")):
+        try:
+            h = fits.getheader(path)
+        except OSError as exc:
+            issues.append(f"{path.name} unreadable. {exc}")
+            continue
+        if h.get("FILENAME") != path.name:
+            continue
+        role = h.get("IMAGECAT")
+        standard = role == "CALIB" and h.get("IMAGETYP") == "STD"
+        use = h.get("OBS_MODE") == "SPECTROSCOPY" and (standard or role == "SCIENCE")
+        kind = (
+            ("Standard" if standard else "Science")
+            if use
+            else (
+                "Acquisition" if role == "ACQUISITION" else h.get("IMAGETYP", "Other")
+            )
+        )
+        counts[kind] += 1
+        files.append(
+            dict(path=path, kind=kind, utc=h.get("DATE-OBS"), name=h.get("OBJECT"))
+        )
+        if use:
+            frames[path.name] = dict(
+                raw=path,
+                target=h.get("OBJECT", "Unknown"),
+                role=kind,
+                utc=h.get("DATE-OBS", ""),
+                seconds=h.get("EXPTIME"),
+                airmass=h.get("AIRMASS"),
+                grism=h.get("ALGRNM", ""),
+                slit=h.get("ALAPRTNM", ""),
+                observer=h.get("OBSERVER", ""),
+                spec=None,
+                image=None,
+                traces={},
+                visit=None,
+                profiles=[],
+                history=[],
+                version="",
+            )
+    if not files:
+        raise ValueError(f"No original ALFOSC frames in {raw}")
+    return dict(sorted(frames.items(), key=lambda item: item[1]["utc"])), counts, files
+
+
+def acquisition(raw, run, frames, issues):
+    """Require the original raw inventory, visit identity and saved figure stem."""
+    if not run:
+        return []
+    try:
+        report = json.loads((run / "report.json").read_text())
+        inputs = [
+            [p.name, p.stat().st_size, p.stat().st_mtime_ns]
+            for p in sorted(raw.glob("A*.fits"))
+        ]
+        if report["raw"] != str(raw.resolve()) or report["inputs"] != inputs:
+            raise ValueError("raw inventory changed or belongs to a different night")
+        for name, digest in report.get("figure_sha256", {}).items():
+            if (
+                Path(name).name != name
+                or hashlib.sha256((run / name).read_bytes()).hexdigest() != digest
+            ):
+                raise ValueError(f"saved figure changed ({name})")
+        rows = report["rows"]
+        seen = set()
+        for row in rows:
+            names = row["science"].split()
+            if (
+                not names
+                or len(set(names)) != len(names)
+                or any(
+                    n in seen
+                    or n not in frames
+                    or frames[n]["role"] != "Science"
+                    or frames[n]["target"] != row["target"]
+                    for n in names
+                )
+            ):
+                raise ValueError("ambiguous acquisition membership")
+            seen.update(names)
+            if row["status"] not in (
+                "INSIDE",
+                "OUTSIDE",
+                "REVIEW",
+                "UNREGISTERED",
+                "UNAVAILABLE",
+            ):
+                raise ValueError("unknown placement status")
+            if row["status"] in ("OUTSIDE", "INSIDE"):
+                float(row["cross_as"])
+                float(row["width_as"])
+            if "stem" in row:
+                if Path(row["stem"]).name != row["stem"] or row["stem"] in (".", ".."):
+                    raise ValueError("invalid figure name")
+                slug = re.sub("[^A-Za-z0-9+_-]", "_", row["target"])
+                if (
+                    row.get("slit")
+                    and row["stem"] != slug + "_" + Path(row["slit"]).stem
+                ):
+                    raise ValueError("inconsistent slit exposure")
+    except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
+        issues.append(f"Acquisition report withheld. {exc}")
+        return []
+    for i, row in enumerate(rows):
+        row["id"] = f"visit-{i}"
+        row["files"] = []
+        row["figure"] = None
+        if row.get("stem") and row["status"] != "UNAVAILABLE":
+            stem = run / (row["stem"] + "_acquisition")
+            if stem.with_suffix(".jpg").is_file():
+                row["figure"] = stem
+            else:
+                issues.append(f"{row['target']} has no saved acquisition JPG.")
+            row["files"] = [
+                p
+                for p in sorted(run.iterdir())
+                if p.is_file()
+                and p.name.startswith(row["stem"] + "_")
+                and p.suffix in (".fits", ".reg")
+            ]
+        for name in row["science"].split():
+            frames[name]["visit"] = row
+        if row["status"] != "INSIDE" or row.get("warnings"):
+            message = (
+                " Verify source identity before classification."
+                if row["status"] == "OUTSIDE"
+                else ""
+            )
+            issues.append(
+                f"{row['target']} · {row['status']} · {row['science']}.{message} {row.get('warnings','')}"
+            )
+    return rows
+
+
+def matches(h, frame):
+    return (
+        h.get("PYP_SPEC") == "not_alfosc"
+        and h.get("TARGET") == frame["target"]
+        and h.get("DATE-OBS") == frame["utc"]
+        and h.get("DECKER") == frame["slit"]
+        and h.get("DISPNAME") == frame["grism"].replace("#", "")
+    )
+
+
+def extractions(root, day, frames, issues):
+    found = {}
+    for path in sorted((root / "sci").glob(f"{day}-*/spec[12]d*.fits")):
+        try:
+            h = fits.getheader(path)
+            name = h["FILENAME"]
+            if name not in frames or not matches(h, frames[name]):
+                raise ValueError("raw identity, time or setup mismatch")
+            key = "spec" if path.name.startswith("spec1d") else "image"
+            found.setdefault((name, key), []).append(path)
+        except (ValueError, KeyError, OSError) as exc:
+            issues.append(f"{path.name} withheld. {exc}")
+    for (name, key), paths in found.items():
+        frame = frames[name]
+        if len(paths) != 1:
+            issues.append(
+                f"{name} has ambiguous {key} products. Check the science directories."
+            )
+            continue
+        path = paths[0]
+        if key == "image":
+            frame[key] = path
+            continue
+        try:
+            with fits.open(path) as hdus:
+                h = hdus[0].header
+                traces = {}
+                for obj in hdus[1:]:
+                    if not obj.name.startswith("SPAT"):
+                        continue
+                    if obj.name in traces:
+                        raise ValueError("duplicate trace")
+                    header = obj.header
+                    traces[obj.name] = dict(
+                        pos=header.get("SPAT_PIXPOS"),
+                        sn=header.get("S2N"),
+                        rms=header.get("WAVE_RMS"),
+                        fwhm=header.get("FWHM"),
+                        used=[],
+                        flux="OPT_FLAM" in obj.columns.names,
+                    )
+                if not traces:
+                    raise ValueError("no extracted trace")
+                frame.update(
+                    spec=path,
+                    traces=traces,
+                    history=list(h.get("HISTORY", [])),
+                    version=h.get("VERSPYP", ""),
+                )
+                profiles = root / "QA" / path.parent.name / "PNGs"
+                frame["profiles"] = sorted(
+                    profiles.glob(Path(name).stem + "-*_obj_prof.png")
+                )
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            issues.append(f"{path.name} withheld. {exc}")
+    for name, f in frames.items():
+        if f["role"] == "Science" and not f["visit"]:
+            issues.append(f"{name} · {f['target']} has no matched acquisition report.")
+        f["state"] = "No extraction"
+        if f["spec"]:
+            n = sum(t["flux"] for t in f["traces"].values())
+            f["state"] = (
+                "Flux columns"
+                if n == len(f["traces"])
+                else ("Mixed" if n else "Counts")
+            )
+        missing = [
+            kind
+            for kind, key in [("spec1d", "spec"), ("spec2d", "image")]
+            if not f[key]
+        ]
+        if missing:
+            issues.append(
+                f"{name} · {f['target']} · No verified {' or '.join(missing)}."
+            )
+
+
+def ascii_exports(root, path, frame):
+    result = []
+    for p in sorted(root.glob("*.ascii")):
+        if not re.fullmatch(re.escape(path.stem) + r"_\d+\.ascii", p.name):
+            continue
+        meta = {}
+        with p.open(errors="replace") as stream:
+            for line in stream:
+                if not line.startswith("#"):
+                    break
+                key, _, value = line[1:].partition("=")
+                meta[key.strip()] = value.strip()
+        if (
+            meta.get("OBJECT") == frame["target"]
+            and meta.get("DATE-OBS") == frame["utc"]
+        ):
+            result.append(p)
+    return result
+
+
+def products(root, frames, issues, additional):
+    """Follow PypeIt HISTORY, including the actual trace selected in each exposure."""
+    sources = {f["spec"].name: f for f in frames.values() if f["spec"]}
+    panels = []
+    for path in sorted(set(root.glob("*.fits")) | set(additional)):
+        try:
+            with fits.open(path) as hdus:
+                h = hdus[0].header
+                if len(hdus) < 2 or hdus[1].header.get("DMODCLS") != "OneSpec":
+                    continue
+                if h.get("FILENAME") not in frames:
+                    continue
+                first = frames[h["FILENAME"]]
+                if not matches(h, first):
+                    raise ValueError("coadd setup or epoch mismatch")
+                pairs = coadd_inputs(h.get("HISTORY", []))
+                members = [sources[spec] for spec, _ in pairs]
+                if (
+                    len(set(spec for spec, _ in pairs)) != len(pairs)
+                    or first not in members
+                    or any(
+                        f["target"] != first["target"] or trace not in f["traces"]
+                        for f, (_, trace) in zip(members, pairs)
+                    )
+                ):
+                    raise ValueError("coadd membership mismatch")
+                exports = ascii_exports(root, path, first)
+                for f, (_, trace) in zip(members, pairs):
+                    f["traces"][trace]["used"].append(path.name)
+                panels.append(
+                    dict(
+                        path=path,
+                        extension=1,
+                        title=first["target"]
+                        + " / "
+                        + path.stem.removeprefix(first["target"] + "_")
+                        + (
+                            " / Check slit placement"
+                            if any(
+                                not m["visit"] or m["visit"]["status"] != "INSIDE"
+                                for m in members
+                            )
+                            else ""
+                        ),
+                        target=first["target"],
+                        exports=exports,
+                        members=[
+                            (f["raw"].name, t) for f, (_, t) in zip(members, pairs)
+                        ],
+                    )
+                )
+        except (ValueError, OSError, KeyError, IndexError) as exc:
+            issues.append(f"{path.name} withheld. {exc}")
+    for name, f in frames.items():
+        if (
+            f["role"] != "Science"
+            or not f["spec"]
+            or any(t["used"] for t in f["traces"].values())
+        ):
+            continue
+        for trace in f["traces"]:
+            panels.append(
+                dict(
+                    path=f["spec"],
+                    extension=trace,
+                    target=f["target"],
+                    title=f"{f['target']} / {Path(name).stem} / {trace}",
+                    members=[(name, trace)],
+                    exports=ascii_exports(root, f["spec"], f),
+                )
+            )
+    return panels
+
+
+def publish(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=path.parent, delete=False
+    ) as tmp:
+        tmp.write(text)
+    Path(tmp.name).replace(path)
+
+
+def report_dir(day, root, output):
+    if date.fromisoformat(day).isoformat() != day:
+        raise ValueError("Expected YYYY-MM-DD")
+    return (output or root.resolve() / "QA" / "nightly") / day
+
+
+def open_report(path):
+    """Ask the desktop to open the saved HTML, keeping relative links local."""
+    path = path.resolve(strict=True)
+    if sys.platform == "darwin":
+        subprocess.run(["/usr/bin/open", str(path)], check=True, timeout=15)
+    elif not webbrowser.open(path.as_uri()):
+        raise OSError("No browser accepted the nightly log")
+
+
+def build(day, root=Path("."), output=None, run=None):
+    dest = report_dir(day, root, output)
+    root = root.resolve()
+    raw = root / "raw" / day
+    issues = []
+    frames, counts, files = inventory(raw, issues)
+    if run is None:
+        run = max((root / "QA" / "acquisition" / day).glob("run-*"), default=None)
+    visits = acquisition(raw, run, frames, issues)
+    if not visits:
+        run = None
+    extractions(root, day, frames, issues)
+    events = []
+    additional = set()
+    for path in sorted((dest / "events").glob("*.json")):
+        event = json.loads(path.read_text())
+        if event["root"] == str(root):
+            events.append(event)
+            if event.get("output") and not event["error"]:
+                additional.add(Path(event["output"]))
+    latest = {(e["stage"], e["inputs"]): e for e in events}
+    for event in latest.values():
+        if event["error"]:
+            issues.append(
+                f"{event['stage']} failed · {event['inputs']} · {event['error']}"
+            )
+    panels = products(root, frames, issues, additional)
+    daily = images = None
+    if panels or any(f["image"] for f in frames.values()):
+        try:
+            if __package__:
+                from .nightly_spectra import render, image_pairs
+            else:
+                from nightly_spectra import render, image_pairs
+            daily = render(panels, day, dest / "figures")
+            images = image_pairs(frames, day, dest / "figures", issues)
+        except Exception as exc:
+            issues.append(f"Spectral previews incomplete. {exc}")
+        for panel in panels:
+            if "error" in panel:
+                issues.append(panel["title"] + " · " + panel["error"])
+    for i, frame in enumerate(frames.values(), 1):
+        frame["index"] = i
+    sources = []
+    for target in dict.fromkeys(f["target"] for f in frames.values()):
+        rows = [f for f in frames.values() if f["target"] == target]
+        target_visits = [v for v in visits if v["target"] == target]
+        sources.append(
+            dict(
+                name=target,
+                frames=rows,
+                visits=target_visits,
+                alias=next((v["alias"] for v in target_visits if v.get("alias")), ""),
+                panels=[p for p in panels if p["target"] == target],
+                warn=any(
+                    f["role"] == "Science"
+                    and (not f["visit"] or f["visit"]["status"] != "INSIDE")
+                    for f in rows
+                ),
+            )
+        )
+    archive = sorted(p for p in (root / "datasets").glob(day + "-*") if p.is_file())
+    qa = sorted((root / "QA").glob(day + "-*/*.html"))
+    standards = {f["utc"] for f in frames.values() if f["role"] == "Standard"}
+    responses = []
+    for path in sorted((root / "sens").glob("*.fits")):
+        try:
+            if fits.getheader(path).get("DATE-OBS") in standards:
+                responses.append(path)
+                responses.extend(sorted(path.parent.glob(path.stem + "_*.pdf")))
+        except OSError:
+            issues.append(f"Unreadable response {path.name}")
+    assets = {}
+
+    def data(path):
+        content = path.read_bytes()
+        assets[link(path)] = hashlib.sha256(content).hexdigest()
+        mime = {".jpg": "image/jpeg", ".png": "image/png", ".pdf": "application/pdf"}[
+            path.suffix
+        ]
+        return "data:" + mime + ";base64," + base64.b64encode(content).decode("ascii")
+
+    def link(path):
+        return quote(os.path.relpath(path, dest))
+
+    env = Environment(
+        loader=FileSystemLoader(str(Path(__file__).parent)),
+        autoescape=True,
+        undefined=StrictUndefined,
+    )
+    env.globals.update(data=data, link=link)
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    collage = run / ("SlitPlacement_" + day) if run else None
+    if collage and not collage.with_suffix(".jpg").is_file():
+        issues.append("Missing acquisition collage.")
+        collage = None
+    html = env.get_template("nightly_log.html").render(
+        day=day,
+        stamp=stamp,
+        frames=frames,
+        counts=counts,
+        files=files,
+        sources=sources,
+        issues=issues,
+        events=events,
+        archive=archive,
+        qa=qa,
+        responses=responses,
+        run=run,
+        collage=collage,
+        daily=daily,
+        images=images,
+        outside=[v for v in visits if v["status"] == "OUTSIDE"],
+        extracted=sum(bool(f["spec"]) for f in frames.values()),
+        coadds=sum(p["extension"] == 1 for p in panels),
+    )
+    manifest = dict(
+        day=day,
+        generated=stamp,
+        root=str(root),
+        acquisition=str(run.resolve()) if run else None,
+        raw=list(frames),
+        issues=issues,
+        sha256=assets,
+    )
+    publish(dest / "report.json", json.dumps(manifest, indent=2))
+    publish(dest / "index.html", html)
+    return dest / "index.html"
+
+
+@click.command()
+@click.argument("day")
+@click.option(
+    "--root", type=click.Path(path_type=Path, file_okay=False, exists=True), default="."
+)
+@click.option(
+    "--output",
+    type=click.Path(path_type=Path, file_okay=False),
+    help="Parent of dated reports.",
+)
+@click.option(
+    "--acquisition-run",
+    "run",
+    type=click.Path(path_type=Path, file_okay=False, exists=True),
+)
+@click.option("--open", "show", is_flag=True, help="Open the refreshed log in a browser.")
+@click.option("--open-only", is_flag=True, help="Open the saved log without rebuilding it.")
+def main(day, root, output, run, show, open_only):
+    """Refresh or view a nightly log offline without running PypeIt or acquisition fitting."""
+    if open_only and (show or run):
+        raise click.UsageError("--open-only cannot be combined with --open or --acquisition-run")
+    try:
+        if open_only:
+            path = report_dir(day, root, output) / "index.html"
+            if not path.is_file():
+                raise click.ClickException(f"No saved nightly log at {path}")
+        else:
+            path = build(day, root, output, run)
+        click.echo(path)
+        if show or open_only:
+            open_report(path)
+    except (ValueError, OSError, subprocess.SubprocessError, webbrowser.Error) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+if __name__ == "__main__":
+    main()

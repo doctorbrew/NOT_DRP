@@ -45,6 +45,51 @@ This will create the relevant datasets for science and standards in datasets. Us
 Notes:
 * This steps is also needed for PyNOT.
 
+## Nightly reduction log
+
+Open `QA/nightly/YYYY-MM-DD/index.html` for the observing log, acquisition
+figures, extraction and sky checks, spectra, issues, calibration history
+and downloads. On a local desktop, successful dataset preparation opens the
+log once per night. If you start with `reduce_checked.py`, the first successful
+science extraction opens it. Later steps update the file. Reload the tab to
+see new products. Use `--no-open-log` to skip opening or `--open-log` to
+open it again. To reopen a saved log without rebuilding it, run
+
+```bash
+python scripts/nightly_log.py 2026-12-19 --open-only
+```
+
+To rebuild offline from saved products, including after direct PypeIt commands, run
+
+```bash
+python scripts/nightly_log.py 2026-12-19
+```
+
+See [nightly logs](docs/nightly_log.md) for archived reductions, supported
+layouts and file provenance.
+
+## Check acquisition and slit placement
+
+`create_datasets.py` automatically plots ALFOSC science acquisitions before
+lamp selection. `reduce_checked.py` also runs the check for science datasets
+and reuses complete results for unchanged raw files. Inspect the printed
+status and `QA/acquisition/YYYY-MM-DD/run-*/SlitPlacement_YYYY-MM-DD.pdf`
+before assigning a spectrum to a transient. An **OUTSIDE** warning can
+coexist with a successful extraction of a bright galaxy.
+
+The check queries Gaia DR3 and Legacy Surveys by sky position and uses
+`FRITZ_TOKEN` for ZTF source and detection positions when available.
+Use `--offline` to restrict acquisition QA to local data or `--no-acquisition`
+to skip it. The check is advisory and does not change the reduction.
+For previous nights, regenerate just the plots with
+
+```bash
+python scripts/acquisition.py raw/2026-12-19
+```
+
+See [acquisition QA](docs/acquisition.md) for the selection rules, output
+files and limitations. The plots use the same LaTeX setup as other diagnostics.
+
 ## Reducing all datasets
 
 > run_pypeit datasets/2020-07-07-STD-SP2209+178.pypeit

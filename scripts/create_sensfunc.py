@@ -6,10 +6,17 @@ import astropy.io.fits as fits
 import os
 
 
+if __package__:
+    from .nightly_hook import logged
+else:
+    from nightly_hook import logged
+
+
 @click.command()
 @click.argument('day')
 @click.option('--overwrite', is_flag=True, help="Overwrite configuration file")
 
+@logged('Sensitivity', 'day')
 def main(day, overwrite):
     print(' * Searching for std frames on %s' % day)
     std_1dframes = glob.glob('sci/%s-STD-*/spec1d*.fits' % day)

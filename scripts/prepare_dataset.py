@@ -2,9 +2,16 @@
 import click
 import os
 
+if __package__:
+    from .nightly_hook import logged
+else:
+    from nightly_hook import logged
+
+
 @click.command()
 @click.argument('date')
 @click.option('--cleanup', is_flag=True, help="Remove unncessary folders and original data archive")
+@logged('Archive import', 'date')
 def main(date, cleanup):
 
     # Unzip archive

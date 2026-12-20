@@ -4,7 +4,10 @@ import re
 import numpy as np
 from astropy.io import fits
 from astropy.table import Table
-from trace_selection import select_trace
+if __package__:
+    from .trace_selection import select_trace
+else:
+    from trace_selection import select_trace
 
 
 def read_spectrum(fname, objid):

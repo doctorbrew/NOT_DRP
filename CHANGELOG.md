@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Publish an offline nightly HTML log as reduction stages finish, with
+  original acquisition figures, exposure and trace membership, masked
+  spectrum previews, two-dimensional sky checks, downloads and issues.
+  Open the log once per night on local desktops during dataset preparation
+  or checked science extraction. Support reopening a saved log offline.
+- Generate acquisition and slit-placement plots automatically for ALFOSC
+  science visits, with Gaia registration, optional Fritz and Legacy Surveys
+  references, DS9 regions and explicit warnings for incomplete checks.
+
 ## 2026-12-20 — Fork integration
 
 - Add opt-in ALFOSC extraction checks, explicit sky recovery and partial calibration of copies within a reviewed response.

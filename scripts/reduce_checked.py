@@ -10,8 +10,10 @@ from astropy.io import fits
 
 if __package__:
     from .alfosc_qc import optical
+    from .acquisition import automatic
 else:
     from alfosc_qc import optical
+    from acquisition import automatic
 
 
 def check_trace(hdu, standard=False):
@@ -112,6 +114,12 @@ def run_dataset(dataset, regions=None, spacing=None, boxcar_radius=None):
     subprocess.run(['run_pypeit', str(out)], check=True)
 
 
+if __package__:
+    from .nightly_hook import logged
+else:
+    from nightly_hook import logged
+
+
 @click.command()
 @click.argument('dataset', type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option('--spat', required=True, type=float, help='Expected trace position in spatial pixels.')
@@ -122,12 +130,22 @@ def run_dataset(dataset, regions=None, spacing=None, boxcar_radius=None):
 @click.option('--boxcar-radius', type=click.Choice(['1.5', '2.5']),
               help='Boxcar extraction radius in arcsec. Leave unset for the instrument default.')
 @click.option('--sky-regions', help='Reviewed sky ranges in slit percent, e.g. 5:42,58:95.')
-def main(dataset, spat, radius, check_only, sky_regions, sky_spacing, boxcar_radius):
+@click.option('--no-acquisition', is_flag=True, help='Skip nightly acquisition QA.')
+@click.option('--offline', is_flag=True, help='Use cached acquisition references only.')
+@logged('Checked extraction', 'dataset', auto_open=True)
+def main(dataset, spat, radius, check_only, sky_regions, sky_spacing, boxcar_radius,
+         no_acquisition, offline):
     """Reduce a generated Grism 4 dataset and verify its extracted spectra."""
     if check_only and (sky_regions is not None or sky_spacing is not None or boxcar_radius is not None):
         raise click.UsageError('Sky settings require a new reduction')
     try:
         if not check_only:
+            if not no_acquisition and '-STD-' not in dataset.name:
+                paths = re.findall(r'(?m)^\s*path[ \t]+(.+)$', dataset.read_text())
+                if len(paths) == 1:
+                    automatic(paths[0].strip(), offline)
+                else:
+                    click.echo('Acquisition QA requires one raw data path', err=True)
             run_dataset(dataset, sky_regions, float(sky_spacing) if sky_spacing else None,
                         float(boxcar_radius) if boxcar_radius else None)
         for raw, (path, trace, sn) in check_dataset(dataset, spat, radius).items():

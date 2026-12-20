@@ -10,6 +10,11 @@ import numpy as np
 import jinja2
 import os
 
+if __package__:
+    from .acquisition import automatic
+else:
+    from acquisition import automatic
+
 ALFOSC_HEADERS = [
     'DATE-OBS',
     'RA',
@@ -135,10 +140,19 @@ def produce_dataset(hdrs, frame_idx, raw_dir, day, target_name, overwrite):
     with open(dest_file, 'w') as f:
         f.write(PYPEIT_TEMPLATE.render(raw_files=frames, grism=frames[-1]['grism'], slit=frames[-1]['slit'], raw_data_dir=raw_dir, calibs_dir=calibs_dir, sci_dir=sci_dir, qa_dir=qa_dir))
 
+if __package__:
+    from .nightly_hook import logged
+else:
+    from nightly_hook import logged
+
+
 @click.command()
 @click.argument('day')
 @click.option('--overwrite', is_flag=True, help="Overwrite configuration file")
-def main(day, overwrite):
+@click.option('--no-acquisition', is_flag=True, help='Skip nightly acquisition QA.')
+@click.option('--offline', is_flag=True, help='Use cached acquisition references only.')
+@logged('Dataset preparation', 'day', auto_open=True)
+def main(day, overwrite, no_acquisition, offline):
     print('Producing datasets for %s' % day)
     fits_dir = 'raw/%s' % day
     fits_files = glob.glob('%s/*.fits' % fits_dir)
@@ -159,6 +173,9 @@ def main(day, overwrite):
 
     std_names = np.unique(hdrs.summary['OBJECT'][std_frames])
     sci_names = np.unique(hdrs.summary['OBJECT'][sci_frames])
+
+    if len(sci_names) and not no_acquisition:
+        automatic(fits_dir, offline)
 
     for std_tgt_name in std_names:
         print(' * STD-%s' % std_tgt_name)

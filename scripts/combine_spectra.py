@@ -10,12 +10,19 @@ from packaging.version import Version
 import tempfile
 
 
+if __package__:
+    from .nightly_hook import logged
+else:
+    from nightly_hook import logged
+
+
 @click.command()
 @click.option('-o', '--output', required = True)
 @click.option(      '--objid', default=None)
 @click.option('--overwrite', is_flag=True, help="Overwrite an existing coadd")
 @click.argument('spectra', nargs=-1)
 
+@logged('Coaddition', 'spectra')
 def main(spectra, output, objid, overwrite):
     if not spectra:
         raise click.UsageError('Provide at least one input spectrum.')

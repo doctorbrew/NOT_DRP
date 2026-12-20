@@ -132,6 +132,12 @@ def create_header(param_file, obs_name, red_name, fname=None, trace=None, parent
     return comments
     
 
+if __package__:
+    from .nightly_hook import logged
+else:
+    from nightly_hook import logged
+
+
 @click.command()
 @click.argument('fname', nargs=1, required=True)
 @click.argument('param_file', nargs=1, required=True)
@@ -142,6 +148,7 @@ def create_header(param_file, obs_name, red_name, fname=None, trace=None, parent
 
 @click.option('--coadd-parent', type=click.Path(exists=True), help='Original OneSpec for telluric output.')
 @click.option('--no-plot', is_flag=True, help='Write only the ASCII products.')
+@logged('ASCII export', 'param_file')
 def main(fname, param_file, wlen_min, obs_name, red_name, objid, coadd_parent=None, no_plot=False):
     data, trace = read_spectrum(fname, objid)
     header = create_header(param_file, obs_name, red_name, fname, trace, coadd_parent)

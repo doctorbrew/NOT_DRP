@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nightly LOG – NOT/ALFOSC · {{ day }} · NOT_DRP</title>
+<style>
+:root{--paper:#f7f6f0;--panel:#fffef9;--forest:#244d3d;--ink:#29362e;--quiet:#616a61;--line:#dfe2d7;--serif:'Iowan Old Style','Palatino Linotype',Georgia,serif;--bad:#9b301d;--offset:76px}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 'Avenir Next',Avenir,'Helvetica Neue',Arial,sans-serif}
+main{max-width:1480px;margin:auto;padding:28px 32px 60px}a,summary{color:var(--forest);text-underline-offset:3px;cursor:pointer}a:hover{color:#497c61}:focus-visible{outline:2px solid var(--forest);outline-offset:3px}
+header,.intro,.bar,figcaption,.flex,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}.brand{font:26px var(--serif);color:var(--forest)}
+.eyebrow,th,.label{text-transform:uppercase;letter-spacing:.1em;font-size:11px;color:var(--quiet)}
+h1,h2,h3{font-family:var(--serif);font-weight:400;color:var(--forest);line-height:1.15}h1{font-size:38px;margin:4px 0 12px}h2{font-size:27px;margin:0 0 16px}h3{font-size:22px;margin:0}
+p{margin:6px 0 12px}.intro p{font-variant-numeric:tabular-nums;text-align:right}.caption,footer,small{font-size:13px;color:var(--quiet)}.warn{color:var(--bad);font-weight:600}.note{border-left:3px solid var(--bad);padding:10px 15px;background:#f7eae2;margin:10px 0}
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);padding:10px 0;border-bottom:1px solid #bcc5b8}
+.bar div,nav,.links{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+button,select{font:600 14px 'Avenir Next',Avenir,Arial,sans-serif;color:var(--forest);cursor:pointer;padding:9px 14px;border:1px solid transparent;border-radius:6px;background:transparent}
+select,dialog button{background:var(--panel);border-color:var(--line)}button:hover{background:#e8ece3}button[aria-pressed=true]{background:var(--forest);color:white}
+nav,.links{margin:12px 0;font-size:13px;gap:6px 18px}[id]{scroll-margin-top:var(--offset)}
+section{border-top:1px solid var(--line);padding-top:18px;margin-top:22px}article{margin:20px 0 32px;overflow-wrap:anywhere}
+.source{border-top:2px solid var(--forest);padding:9px 14px;background:#e9ede4;font-size:24px;margin:0 0 12px}
+.scroll{overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);margin:8px 0 16px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}th{text-align:left;background:#eef0e8}th,td{padding:8px 10px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}tbody tr:hover{background:#f0f2e9}
+.badge{display:inline-block;border-radius:20px;padding:3px 10px;background:#e7efe4;color:var(--forest);font-size:12px;font-weight:600}.bad{background:#fae3d8;color:var(--bad)}
+figure{margin:12px 0;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+figcaption{padding:9px 14px;border-bottom:1px solid var(--line);font-size:14px;color:var(--forest);font-weight:600}
+figure a{margin-left:12px;font-size:13px}.enlarge{display:block;width:100%;padding:0;border:0;cursor:zoom-in;background:white}img{display:block;max-width:100%;height:auto}.enlarge img{width:100%}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.label{font-size:13px;font-weight:600;margin:18px 0 6px}details{margin:12px 0}summary{font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);padding:12px;font-size:12px}
+footer{border-top:1px solid var(--line);padding-top:16px;margin-top:32px}
+dialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--line);border-radius:8px}dialog::backdrop{background:#172c43bb}dialog .flex{position:sticky;top:0;background:white;padding:6px}dialog img{max-height:80vh;cursor:zoom-in}dialog img.full{max-height:none;max-width:none;cursor:zoom-out}
+[hidden]{display:none!important}
+@media(max-width:800px){main{padding:18px 12px 36px}.grid{grid-template-columns:1fr}h1{font-size:32px}.intro p{text-align:left}.bar{gap:4px}.bar div{flex-wrap:wrap;width:100%}.bar button{white-space:nowrap;padding:6px 8px;font-size:13px}select{width:100%}.brand{font-size:22px}.source{font-size:21px}}
+@media print{.bar,nav,dialog{display:none!important}figure{break-inside:avoid}main{padding:0}.scroll{overflow:visible}table{white-space:normal}}
+</style></head>
+{% macro file(p,label='') -%}<a href="{{link(p)}}" download>{{label or p.name}}</a>{%- endmacro %}
+{% macro badge(v) -%}
+{% if v %}<a href="#{{v.id}}" class="badge {{'bad' if v.status!='INSIDE'}}">{{v.status}}{% if v.cross_as is defined %} · {{'%+.2f'|format(v.cross_as)}}″{% endif %}</a>{% else %}—{% endif %}
+{%- endmacro %}
+{% macro plot(stem,title,png=false) %}
+{% set jpg=stem if png else stem.with_suffix('.jpg') %}{% set pdf=stem.with_suffix('.pdf') %}
+<figure><figcaption>{{title}}<span><a download="{{jpg.name}}" href="{{link(jpg)}}">{{'PNG' if png else 'JPG'}}</a>
+{% if not png and pdf.is_file() %}<a href="{{link(pdf) if pdf.name.startswith('Extraction') else data(pdf)}}" download="{{pdf.name}}">PDF</a>{% endif %}</span></figcaption>
+<button type="button" class="enlarge" aria-label="Enlarge {{title}}"><img src="{{data(jpg)}}" alt="{{title}}" loading="lazy"></button></figure>
+{% endmacro %}
+<body><main>
+<header><span class="brand">Nightly LOG – NOT/ALFOSC</span><span class="eyebrow">NOT_DRP · {{day}}</span></header>
+<div class="intro"><div><span class="eyebrow">Observing night</span><h1>{{day}}</h1></div>
+<p>{{counts['Science']}} science exposure{{'s' if counts['Science']!=1}} · {{counts['Standard']}} standard{{'s' if counts['Standard']!=1}} · {{extracted}} / {{frames|length}} extracted · {{coadds}} coadd{{'s' if coadds!=1}}<br><span class="caption">Log generated {{stamp}}</span></p></div>
+<div class="bar" hidden><div aria-label="Report views">{% for mode,label in [('all','Reduction Overview'),('acq','Acquisition'),('spec','Spectra'),('extract','Extraction'),('qc','QC'),('files','Downloads')] %}
+<button type="button" data-mode="{{mode}}" aria-pressed="{{'true' if mode=='all' else 'false'}}">{{label}}</button>{% endfor %}</div>
+<select aria-label="Jump to target"><option value="">Jump to target</option>{% for s in sources %}<option value="source-{{loop.index}}">{{s.name}}</option>{% endfor %}</select></div>
+<nav data-group="overview">{% for id,title in [('observations','Observing log'),('targets','Source review'),('issues','Issues'),('calibrations','Calibrations'),('archive','Reduction archive'),('downloads','Download spectra')] %}<a href="#{{id}}">{{title}}</a>{% endfor %}</nav>
+{% for v in outside %}<p class="note"><a class="warn" href="#{{v.id}}">{{v.target}} · Outside the slit</a> &nbsp; {{'%.2f'|format(v.cross_as|abs)}}″ from the centre of a {{v.width_as}}″ slit. Verify source identity before using the spectrum for classification.</p>{% endfor %}
+<section id="observations" data-group="overview"><h2>Observing log</h2>
+<div class="scroll"><table><thead><tr>{% for title in ['Target','Start UTC','Role','Raw frame','Grism / slit','Time (s)','Airmass','Acquisition','Extraction'] %}<th>{{title}}</th>{% endfor %}</tr></thead><tbody>
+{% for name,f in frames.items() %}<tr><td><a href="#frame-{{loop.index}}"><b>{{f.target}}</b></a></td><td>{{f.utc[:19]|replace('T',' ')}}</td><td>{{f.role}}</td><td>{{file(f.raw,name)}}</td>
+<td>{{f.grism|replace('Grism_','')}} / {{f.slit|replace('Slit_','')}}″</td><td>{{f.seconds}}</td><td>{{'%.2f'|format(f.airmass) if f.airmass is number else '—'}}</td><td>{{badge(f.visit) if f.visit or f.role=='Standard' else 'Unavailable'}}</td><td>{{f.state}}</td></tr>{% endfor %}
+</tbody></table></div>
+<p class="caption">{{files|length}} original frames · {{counts['Acquisition']}} acquisitions · {{counts['BIAS']}} biases · {{counts['WAVE,LAMP']}} arcs · {{counts['FLAT,LAMP']}} lamp flats · Telescope observer {{frames.values()|map(attribute='observer')|unique|join(', ')}}</p></section>
+{% if issues %}<section id="issues" data-group="overview qc"><h2>Issues</h2><ul>{% for issue in issues %}<li>{{issue}}</li>{% endfor %}</ul></section>{% else %}<section id="issues" data-group="overview qc"><h2>Issues</h2>No recorded exceptions. Inspect the spectra before use.</section>{% endif %}
+<section id="targets"><h2>Source review</h2>
+{% if collage %}<details data-group="acq" class="collage"><summary>Nightly slit placement · {{day}}</summary>{{plot(collage,'Acquisition and slit placement · '+day)}}</details>{% endif %}
+{% if images %}<details data-group="extract"><summary>Nightly 2D spectra · {{day}}</summary>{{plot(images,'Extraction · '+day)}}</details>
+<p class="caption" data-group="extract">Left panels show the processed detector image with available trace centres in blue. Right panels show the same image after subtraction of the saved PypeIt sky model. Each panel uses an independent asinh stretch.</p>{% endif %}
+{% if daily %}<details data-group="spec"><summary>Nightly spectra · {{day}}</summary>{{plot(daily,'Spectra · '+day)}}</details>{% endif %}
+<p class="caption" data-group="acq">Dashed lines mark the slit edges. The signed offset increases with detector row. Placement describes acquisition time only.</p>
+{% for s in sources %}<article id="source-{{loop.index}}" class="source"><h3>{{s.name}}{% if s.alias %} / {{s.alias}}{% endif %}</h3></article>
+<div class="review" data-target="source-{{loop.index}}">
+{% for v in s.visits %}<div id="{{v.id}}" data-group="acq">
+<div class="flex"><div class="label">Acquisition · <span style="text-transform:none">{{v.science}}</span></div>{{badge(v)}}</div>
+{% if v.figure %}{{plot(v.figure,s.name+' / Acquisition')}}{% endif %}
+<p>{% if v.gaia_n is defined %}Gaia DR3 · {{v.gaia_n}} matches · radial RMS {{'%.3f'|format(v.gaia_radial_rms_as)}}″ · {{v.position_source}}{% if v.n_ztf %} · {{v.n_inside}} of {{v.n_ztf}} ZTF positions inside{% endif %}{% endif %}</p>
+{% if v.warnings %}<p class="warn">{{v.warnings}}</p>{% endif %}
+{% if v.files %}<details><summary>Registered FITS and DS9 regions</summary><div class="links">{% for p in v.files %}{{file(p)}}{% endfor %}</div></details>{% endif %}</div>
+{% else %}{% if s.frames[0].role=='Science' %}<p data-group="acq">Acquisition evidence unavailable.</p>{% endif %}{% endfor %}
+{% for panel in s.panels %}<div data-group="spec"><div class="label">Spectrum · <span style="text-transform:none">{{panel.path.name}}</span></div>
+{% if s.warn %}<p class="warn">Review acquisition before assigning this spectrum to {{s.name}}.</p>{% endif %}
+{% if panel.figure is defined %}{{plot(panel.figure,panel.title)}}{% endif %}
+<p class="caption">4000–9000 Å inspection window · valid pixels without smoothing · full range in FITS</p>
+<div class="links">{{file(panel.path,'Spectrum FITS')}}{% for name,trace in panel.members %}<span>{{name}} · {{trace}}</span>{% endfor %}</div></div>{% endfor %}
+<div data-group="extract"><div class="label">Extraction</div>
+{% for f in s.frames %}<div id="frame-{{f.index}}"><p><b>{{f.raw.name}}</b> · {{f.state}} {% if f.version %}· PypeIt {{f.version}}{% endif %}
+{% if f.spec %} · {{file(f.spec,'1D FITS')}}{% endif %}{% if f.image %} · {{file(f.image,'2D FITS')}}{% endif %}</p>
+{% if f.pair is defined %}{{plot(f.pair, f.target+' / '+f.raw.name+' / 2D extraction')}}{% endif %}
+{% if f.traces %}<div class="scroll"><table><thead><tr><th>Trace</th><th>Spatial pixel</th><th>S/N</th><th>FWHM (px)</th><th>Wave RMS (px)</th><th>Used by</th></tr></thead><tbody>
+{% for name,t in f.traces.items() %}<tr><td>{{name}}</td>{% for value in [t.pos,t.sn,t.fwhm,t.rms] %}<td>{{'%.3f'|format(value) if value is number else '—'}}</td>{% endfor %}<td>{{t.used|join(', ') or '—'}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</div>{% endfor %}</div>
+{% if s.frames|selectattr('profiles')|list %}<div data-group="qc"><div class="label">PypeIt spatial profiles</div><div class="grid">{% for f in s.frames %}{% for p in f.profiles %}{{plot(p,f.raw.name+' / Object profile',true)}}{% endfor %}{% endfor %}</div></div>{% endif %}
+</div>{% endfor %}</section>
+<section id="calibrations" data-group="overview qc"><h2>Calibrations</h2>
+<p>Standards · {% for f in frames.values() if f.role=='Standard' %}{{f.target}} ({{f.raw.name}}) {% else %}None recorded{% endfor %}</p>
+<div class="links">{% for p in responses %}{{file(p)}}{% else %}No response matched to a standard start time.{% endfor %}</div>
+{% for f in frames.values() if f.history %}<details><summary>{{f.target}} · {{f.raw.name}} · FITS history</summary><pre>{{f.history|join('\n')}}</pre></details>{% endfor %}
+<div class="links">{% for p in qa %}<a href="{{link(p)}}">{{p.parent.name}} / PypeIt QA</a>{% endfor %}</div></section>
+<section id="archive" data-group="overview qc"><h2>Reduction archive</h2>
+{% if events %}<div class="scroll"><table><thead><tr><th>UTC</th><th>Step</th><th>Outcome</th><th>Inputs</th><th>Options</th></tr></thead>
+<tbody>{% for e in events|reverse %}<tr><td>{{e.utc}}</td><td>{{e.stage}}</td><td class="{{'warn' if e.error}}">{{e.error or 'Completed'}}</td><td>{{e.inputs}}</td><td>{{e.options}}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p>Reconstructed from saved products. No NOT_DRP command history recorded.</p>{% endif %}
+{% if run %}<div class="links"><b>{{run.name}}</b>{% for name in ['measurements.csv','report.json'] %}{% if run.joinpath(name).is_file() %}{{file(run.joinpath(name))}}{% endif %}{% endfor %}</div>{% endif %}
+<details><summary>Dataset files and logs ({{archive|length}})</summary><div class="links">{% for p in archive %}{{file(p)}}{% endfor %}</div></details>
+<details><summary>Raw inventory ({{files|length}})</summary><div class="scroll"><table><thead><tr><th>Raw</th><th>Start UTC</th><th>Type</th><th>Object</th></tr></thead><tbody>
+{% for f in files %}<tr><td>{{file(f.path)}}</td><td>{{f.utc}}</td><td>{{f.kind}}</td><td>{{f.name}}</td></tr>{% endfor %}</tbody></table></div></details></section>
+<section id="downloads" data-group="overview files"><h2>Download spectra</h2>
+{% for s in sources if s.panels %}<h3>{{s.name}}</h3>
+{% if s.warn %}<p class="warn">Acquisition needs review. Verify source identity before sharing.</p>{% endif %}
+{% for p in s.panels %}<div class="links">{{file(p.path)}}{% for a in p.exports %}{{file(a)}}{% endfor %}</div>{% endfor %}
+{% else %}<p>No verified science spectrum available.</p>{% endfor %}</section>
+<footer>NOT_DRP · {{day}}<a href="#observations">Back to observing log ↑</a></footer>
+</main>
+<dialog aria-label="Enlarged figure"><div class="flex"><button type="button">Close</button><span>Click image for native resolution</span><a download>Download image</a></div><img alt=""></dialog>
+<script>
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)];
+const bar=$('.bar'),select=$('select'),dialog=$('dialog');
+bar.hidden=false;
+new ResizeObserver(()=>document.documentElement.style.setProperty('--offset',bar.offsetHeight+12+'px')).observe(bar);
+function mode(key){
+ all('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===key)));
+ all('[data-group]').forEach(el=>el.hidden=key!=='all'&&!el.dataset.group.split(' ').includes(key));
+ all('.review').forEach(el=>{
+  const id=el.dataset.target, hide=![...el.children].some(child=>!child.hidden);
+  el.hidden=hide;document.getElementById(id).hidden=hide;
+  select.querySelector('[value="'+id+'"]').disabled=hide;
+ });
+ $('#targets').hidden=key==='files';
+ select.hidden=key==='files';
+ select.value='';
+}
+all('[data-mode]').forEach(b=>b.onclick=()=>{mode(b.dataset.mode);window.scrollTo(0,0)});
+select.onchange=()=>{if(select.value)document.getElementById(select.value).scrollIntoView()};
+all('a[href^="#"]').forEach(a=>a.onclick=()=>{if($(a.hash)?.closest('[hidden]'))mode('all')});
+all('figure').forEach(fig=>{
+ const img=fig.querySelector('img'),a=fig.querySelector('a');
+ a.href=img.src;
+ fig.querySelector('button').onclick=()=>{
+  const large=dialog.querySelector('img'),save=dialog.querySelector('a');
+  large.className='';large.src=img.src;large.alt=img.alt;save.href=a.href;save.download=a.download;dialog.showModal();
+ };
+});
+dialog.querySelector('img').onclick=e=>e.target.classList.toggle('full');
+dialog.querySelector('button').onclick=()=>dialog.close();
+</script></body></html>

@@ -227,6 +227,12 @@ def write_config(config, pairs):
         config.write('flux end\n')
 
 
+if __package__:
+    from .nightly_hook import logged
+else:
+    from nightly_hook import logged
+
+
 @click.command()
 @click.argument('frames', nargs=-1, required=True)
 @click.option('--max-hours', type=click.FloatRange(min=0, min_open=True), default=12., show_default=True)
@@ -235,6 +241,7 @@ def write_config(config, pairs):
 @click.option('--dry-run', is_flag=True, help='Show matches without modifying spectra.')
 @click.option('--partial-dir', type=click.Path(file_okay=False, path_type=Path),
               help='Calibrate copies on supported wavelengths only. Requires --sensfile and a new directory.')
+@logged('Flux calibration', 'frames')
 def main(frames, max_hours, sensfile, dry_run, partial_dir):
     try:
         library = [read_response(sensfile)] if sensfile else load_sens_lib()
