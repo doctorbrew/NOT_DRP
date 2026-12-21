@@ -112,6 +112,12 @@ project plotting dependencies and LaTeX. Subsequent refreshes reuse plots.
   a different output path. Partial calibration copies in separate directories
   are not silently substituted. Unassociated telluric products require review.
 
+Experimental coadds marked `QAONLY` are excluded from the science list,
+trace membership and exports. Review their separate rejection report.
+For lamp matching, use `create_datasets.py --report lamps.json` with the
+night argument and a fresh path. A rejected target can leave other targets
+ready for reduction. Check the report before using earlier configurations.
+
 ## Exposure and coadd checks
 
 The exposure table links to the corresponding QC rows. The report records

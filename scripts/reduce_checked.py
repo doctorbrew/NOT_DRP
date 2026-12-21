@@ -5,72 +5,13 @@ import re
 import subprocess
 
 import click
-import numpy as np
-from astropy.io import fits
 
 if __package__:
-    from .alfosc_qc import optical
+    from .alfosc_qc import check_dataset, check_trace
     from .acquisition import automatic
 else:
-    from alfosc_qc import optical
+    from alfosc_qc import check_dataset, check_trace
     from acquisition import automatic
-
-
-def check_trace(hdu, standard=False):
-    data = hdu.data
-    wave, counts, ivar, mask = (np.asarray(data['OPT_' + key]).ravel()
-                                for key in ('WAVE', 'COUNTS', 'COUNTS_IVAR', 'MASK'))
-    ok = mask.astype(bool) & np.isfinite(wave) & np.isfinite(counts) & np.isfinite(ivar) & (ivar > 0)
-    use = optical(wave, ok)
-    if np.any(np.diff(wave[use]) <= 0):
-        raise ValueError('Non-monotonic optimal wavelength grid')
-    pixel_sn = counts[use] * np.sqrt(ivar[use])
-    sn = np.median(pixel_sn)
-    if not np.isfinite(sn) or sn <= (10 if standard else 0):
-        raise ValueError(f'Check extraction, median S/N {sn:.2f}')
-    # An oscillating sky fit can have a positive median despite large negative troughs.
-    negative = np.mean(pixel_sn < -5)
-    if negative > .10:
-        raise ValueError(f'Check sky subtraction, {negative:.1%} of optical pixels below -5 sigma')
-    if standard:
-        sky = np.asarray(data['OPT_COUNTS_SKY']).ravel()[use]
-        ratio = np.median(np.abs(sky)) / np.median(counts[use])
-        if not np.isfinite(ratio) or ratio > 0.10:
-            raise ValueError(f'Check bright standard sky subtraction, sky/counts {ratio:.3f}')
-    return float(sn)
-
-
-def check_dataset(dataset, spat, radius):
-    """Check exact exposure membership and one user-localized trace per exposure."""
-    dataset = Path(dataset)
-    expected = []
-    scidir = None
-    for line in dataset.read_text().splitlines():
-        if line.partition('=')[0].strip() == 'scidir':
-            scidir = Path(line.partition('=')[2].strip())
-        if line.startswith('|'):
-            fields = [s.strip() for s in line.split('|')]
-            if len(fields) > 2 and fields[2] == 'science':
-                expected.append(fields[1])
-    if not expected or len(set(expected)) != len(expected) or scidir is None:
-        raise ValueError('Expected unique science rows and scidir in generated dataset')
-    found = {}
-    for path in sorted(scidir.glob('spec1d*.fits')):
-        with fits.open(path) as hdus:
-            raw = hdus[0].header['FILENAME']
-            if raw in found or raw not in expected:
-                raise ValueError(f'Duplicate or unexpected extraction for {raw}')
-            matches = [h for h in hdus[1:] if h.name.startswith('SPAT')
-                       and abs(h.header['SPAT_PIXPOS'] - spat) <= radius]
-            if len(matches) != 1:
-                raise ValueError(f'{path}: expected one trace within {radius:g} pixels of {spat:g}, found {len(matches)}')
-            trace = matches[0]
-            sn = check_trace(trace, standard='-STD-' in dataset.name)
-            found[raw] = (path, trace.name, sn)
-    missing = set(expected) - found.keys()
-    if missing:
-        raise ValueError('Missing spec1d for ' + ', '.join(sorted(missing)))
-    return found
 
 
 def sky_config(text, regions=None, spacing=1.0, boxcar_radius=None):

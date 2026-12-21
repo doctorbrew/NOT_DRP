@@ -11,38 +11,9 @@ from astropy.io import fits
 from astropy.time import Time
 
 if __package__:
-    from .alfosc_qc import optical
+    from .alfosc_qc import response_grid
 else:
-    from alfosc_qc import optical
-
-
-def response_grid(hdus):
-    wave, zp = (np.asarray(hdus[k].data).squeeze() for k in ('WAVE', 'ZEROPOINT'))
-    if (wave.ndim != 1 or len(wave) < 2 or not np.all(np.isfinite(wave))
-            or not np.all(np.diff(wave) > 0)):
-        raise ValueError('Expected an increasing single response grid')
-    if zp.shape != wave.shape or not np.isfinite(zp).all():
-        raise ValueError('Missing or invalid response zeropoints')
-    key = hdus[0].header
-    if key.get('PYP_SPEC') == 'not_alfosc' and key.get('DISPNAME') == 'Grism_4':
-        band = (wave >= 4000) & (wave < 9000)
-        if not band.any() or np.any(zp[band] <= 0):
-            raise ValueError('Invalid optical response')
-        sens = hdus['SENS'].data
-        w = sens['SENS_FLUXED_STD_WAVE'].ravel()
-        f = sens['SENS_FLUXED_STD_FLAM'].ravel()
-        v = sens['SENS_FLUXED_STD_FLAM_IVAR'].ravel()
-        mask = sens['SENS_FLUXED_STD_MASK'].ravel().astype(bool)
-        ok = mask & np.isfinite(f) & np.isfinite(v) & (v > 0)
-        if 'SENS_STD_MODEL_FLAM' in sens.names:
-            model = sens['SENS_STD_MODEL_FLAM'].ravel()
-            use = optical(w, ok & np.isfinite(model) & (model > 0))
-            residual = np.percentile(abs(f[use] / model[use] - 1), 90)
-            if residual > 0.10:
-                raise ValueError(f'Standard/model absolute residual P90 {residual:.1%} exceeds 10%')
-        else:
-            optical(w, ok)
-    return wave
+    from alfosc_qc import response_grid
 
 
 def setup(header):

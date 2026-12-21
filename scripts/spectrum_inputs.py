@@ -13,6 +13,8 @@ else:
 def read_spectrum(fname, objid):
     path = Path(fname)
     with fits.open(path) as hdus:
+        if hdus[0].header.get('QAONLY'):
+            raise ValueError('Diagnostic spectrum cannot be exported as a science product')
         if len(hdus) == 2 and hdus[1].header.get('DMODCLS') == 'OneSpec':
             if objid is not None:
                 raise ValueError('Cannot select a trace from a combined spectrum')
@@ -45,6 +47,8 @@ def contributors(fname, trace, scidir, parent=None):
         if parent:
             with fits.open(fname) as child, fits.open(parent) as source:
                 # PypeIt removes zero-wavelength padding when saving telluric products.
+                if source[0].header.get('QAONLY'):
+                    raise ValueError('Diagnostic spectrum cannot be used as a coadd parent')
                 original = source[1].data
                 original = original[original['wave'] > 1]
                 corrected = child[1].data

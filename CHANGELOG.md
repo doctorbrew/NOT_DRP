@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Stage nightly archive imports and write cropped FITS images separately.
+  Match lamps to each exposure and report rejected targets independently.
+- Validate sensitivity fits before publication using shared extraction
+  and response checks. Allow exact standard selection.
+- Add optional coaddition trials and paired spike checks. Exclude trial
+  spectra from the nightly science list and ASCII exports.
+- Align PyNOT spectra by wavelength and propagate masked errors. Export
+  styled PyNOT, S/N and ASCII diagnostics as PDF and 300 dpi JPG.
+
 - Draw spatial profiles, response curves, lamp and sky residuals from FITS.
   Flag individual exposures and compare coadds, extraction methods and ZTF
   photometry without changing the spectra. Include verified host trials

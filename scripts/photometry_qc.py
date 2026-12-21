@@ -220,6 +220,8 @@ def validate(path, records, profiles, mid=None, max_days=3.0):
     with fits.open(path) as hdus:
         h = hdus[0].header
         trial = h.get('QAONLY', False)
+        if trial and 'POINT' not in hdus:
+            raise ValueError('Expected a science coadd or a host extraction with a POINT extension')
         if h['PYP_SPEC'] != 'not_alfosc' or not (trial or hdus[1].header.get('FLUXED', False)):
             raise ValueError('Require a fluxed ALFOSC coadd or a host extraction trial')
         if trial:

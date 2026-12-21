@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 import click
 import astropy.io.fits as fits
-from   plotsettings import *
-from   standard_libraries import *
+import numpy as np
+from pathlib import Path
 
 def signal_to_noise(data, flux_column, noise_column, ivar=False):
     """Return S/N per pixel, keeping gaps in the plotted trace."""
@@ -44,16 +44,16 @@ def main(fname, wlen_min, flux_column, wave_column, noise_column, ivar,objid):
     if not np.any(np.isfinite(snr[idx])):
         raise click.ClickException('No valid S/N pixels above the wavelength limit.')
 
-    plt.figure(figsize=(9*np.sqrt(2), 9))
-    ax = plt.subplot(111)
-    ax.plot(wave[idx], snr[idx], color='tab:blue', lw=2)
-
-    ax.set_xlabel('Wavelength $\\left({\\rm vacuum,\\,\\AA}\\right)$')
+    from plot_style import savefig_light, set_plotparams
+    from matplotlib import pyplot as plt
+    fig, ax = plt.subplots(figsize=(13, 6), layout='constrained')
+    ax.plot(wave[idx], snr[idx], color='xkcd:dodger blue', lw=1.2)
+    ax.set_xlabel(r'Vacuum wavelength ($\mathrm{\AA}$)')
     ax.set_ylabel('Signal-to-noise ratio')
-
-    #plt.plot(wave[idx], snr[idx])
+    set_plotparams(ax, xticks=(1000, 200), yticks=None)
+    savefig_light(fig, f'{Path(fname).stem}_hdu{objid}_snr')
     plt.show()
-
+    plt.close(fig)
 
 
 if __name__ == '__main__':

@@ -222,6 +222,9 @@ class NightlyLog(unittest.TestCase):
             [(self.path.name, trace)],
         )
         self.assertEqual(f["traces"][trace]["used"], ["coadd.fits"])
+        fits.setval(path, "QAONLY", value=True)
+        self.assertFalse(log.products(self.root, frames, [], []))
+        self.assertEqual(f["traces"][trace]["used"], ["coadd.fits"])
 
     def test_failed_stage_preserves_exception_and_records_outcome(self):
         @nightly_hook.logged("Test extraction", "day")

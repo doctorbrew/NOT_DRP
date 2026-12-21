@@ -4,8 +4,10 @@ from   astropy import time
 import click
 from pathlib import Path
 from spectrum_inputs import contributors, read_spectrum
-from   plotsettings import *
-from   standard_libraries import *
+from astropy import table
+from astropy.io import fits
+import numpy as np
+import os
 
 def prepare_spectrum(data):
     """Keep valid extracted pixels and return sorted fluxes with 1-sigma errors."""
@@ -172,28 +174,28 @@ def main(fname, param_file, wlen_min, obs_name, red_name, objid, coadd_parent=No
     if no_plot:
         return
 
-    # Diagnostic plot
-
-    plt.figure(figsize=(9*np.sqrt(2), 9))
-    ax = plt.subplot(111)
-
-    ax.errorbar(data[wave_column], data[flux_column], color='tab:blue', lw=1)
-
-    idx = data[wave_column] > 4000
-
-    ax.set_xlim(2950, 10000)
-    ax.set_ylim(0, max(data[flux_column][idx])*1.05)
-
-    ax.set_xlabel('Wavelength $\\left({\\rm vacuum,\\,\\AA}\\right)$')
-    ax.set_ylabel('$F_\\lambda \\left(10^{-17}\\,{\\rm erg\\,cm}^{-2}\\,{\\rm s}^{-1}\\,{\\rm \\AA}^{-1}\\right)$ ')
-
-    
-    for idx, wave in enumerate(waves):
-        ax.axvline(wave, lw=2 + idx, color='k', zorder=999)
-
-    plt.savefig(new_fname.replace('ascii', 'pdf').replace('_' + str(int(wlen_min)), ''))
+    from plot_style import savefig_light, set_plotparams
+    from matplotlib import pyplot as plt
+    wave, flux = data[wave_column], data[flux_column]
+    # Keep the full range visible even when the blue response diverges.
+    window = (wave >= wlen_min) & (wave <= 9000)
+    count = 2 if np.any(window) and not np.all(window) else 1
+    fig, axes = plt.subplots(count, 1, squeeze=False, figsize=(13, count*5), layout='constrained')
+    for index, ax in enumerate(axes[:, 0]):
+        use = window if index else slice(None)
+        ax.plot(wave[use], flux[use], color='xkcd:dodger blue', lw=1)
+        if not index:
+            for cutoff in waves:
+                ax.axvline(cutoff, lw=1, color='0.5', ls='--')
+            ax.set_title('Full extraction and blue cutoffs')
+        else:
+            ax.set_title(rf'Inspection window, {wlen_min:g}--9000 $\mathrm{{\AA}}$')
+        ax.set_ylabel(r'$F_\lambda$ ($10^{-17}$ erg s$^{-1}$ cm$^{-2}$ \AA$^{-1}$)')
+        set_plotparams(ax, xticks=(1000, 200), yticks=None)
+    ax.set_xlabel(r'Vacuum wavelength ($\mathrm{\AA}$)')
+    savefig_light(fig, Path(fname).stem)
     plt.show()
-    plt.close()
+    plt.close(fig)
 
 
 if __name__ == '__main__':

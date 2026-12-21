@@ -14,7 +14,8 @@ conda activate not-drp
 Alternatively, install `requirements.txt` in a Python 3.11 virtual environment.
 The requirements include the script and notebook dependencies. Keep helper modules
 in `scripts/`; copying them into a global Python installation is unnecessary.
-Archive preparation also needs the external `unzip`, `dfits`, and `fitsort` commands.
+The S/N, export and PyNOT plots use LaTeX and dvipng and write PDF and
+300 dpi JPG pairs. Use `--no-plot` for ASCII export without TeX.
 
 PypeIt 3.0 is the supported target for single-exposure coaddition and PCA telluric
 correction. Keep older PypeIt environments for existing reductions; upgrading the
@@ -26,24 +27,42 @@ All commands need to be executed with the current working directory being in the
 
 ## Prepare observations
 
-If you download data from the cloud storage, store the data in `raw`and do
+Place a nightly ZIP in `raw/YYYY-MM-DD.zip` and run
 
->scripts/prepare_dataset.py 2020-07-07
+```bash
+python scripts/prepare_dataset.py 2020-07-07
+```
 
-This unpacks the archive and create the summary file `head.info` with all relevant header information. The file will be opened with Visual Studio. If you want to remove the archive or unnecessary directories, add the option `--cleanup`.
+The importer stages `A*.fits` from the dated `alfosc/` and `alfosc/calib/`
+directories, writes a fixed-width `head.info` inventory and refuses to replace
+an existing night. Add `--cleanup` to remove the ZIP only after every file
+has been imported. For a manually retrieved night, put the original science
+and calibration frames in `raw/YYYY-MM-DD/`.
 
-If you retrieve data from the archive
+```bash
+python scripts/create_datasets.py 2020-07-07 --report lamps.json
+```
 
->Download data (science + calib) to raw/2020-07-07/
+Review the selected files in `datasets/`. The optional JSON report needs
+a new filename and records selections, exclusions and failures by target.
+An existing configuration is retained unless you specify `--overwrite`.
+If a target fails, other datasets are kept and the command exits nonzero.
+Repeat `--target NAME` to limit processing. Prefix standards with `STD-`.
 
-Generate the PypeIt parameter files
-
-> scripts/create_datasets.py 2020-07-07
-
-This will create the relevant datasets for science and standards in datasets. Use the option `--overwrite` if you want to overwrite the previous instance.
-
-Notes:
-* This steps is also needed for PyNOT.
+- Original spectroscopic filenames must match FILENAME. Bias frames must
+  match the detector window and binning. Lamps also need matching grism,
+  slit and filters, within one degree and `--max-hours` (default 2) of
+  **every** exposure in the block.
+- Review missing flats before allowing setup-matched off-target flats.
+  Use `--offset-flats` for science or `--standard-offset-flats` for standards.
+  Each applies only when no local flats qualify. To allow older standard
+  flats use `--standard-flat-hours 12`. Arc limits remain unchanged.
+- For a separate crop use
+  `python scripts/trim_image.py --bounds 60 450 10 1800 image.fits`.
+  Bounds are zero-based, end-exclusive x and y intervals. This writes
+  `image_trim.fits`, translates reference pixels and supported sections,
+  and refuses unsupported geometry or an existing output. Keep original
+  images for dataset preparation.
 
 ## Nightly reduction log
 
@@ -152,18 +171,26 @@ ratio of at most 10%. These provisional checks assume a positive continuum.
 
 Notes:
 * The wavelength calibration is in [vacuum](https://pypeit.readthedocs.io/en/release/calibrations/wave_calib.html).
-* Sometimes a flat is missing resulting in crashing `PypeIt`. You can use the flat from a different object. Open the relevant parameter files and copy the line with the frame type `trace,illumflat,pixelflat`.
-* Do not mix arc of different objects. There is a noticeable flexure in the optical path, resulting in a wavelength shift.
+* Review the lamp report before permitting offset flats. Keep arcs local to the target because instrument flexure can shift the wavelength solution.
 * From the PypeIt Manual: 
   >Whenever you upgrade PypeIt, beware that this may include changes to the output file data models. These changes are not required to be backwards-compatible, meaning that, e.g., pypeit_show_2dspec may fault when trying to view spec2d* files produced with your existing PypeIt version after upgrading to a new version. The best approach is to always re-reduce data you’re still working with anytime you update PypeIt.
 
 ## Creating sensitivity function
 
-This will automatically match all standard star targets that were reduced (or try to anyway).
+Select the exact name following `DAY-STD-` or omit `--standard` to process
+every reduced standard from that night.
 
-> scripts/create_sensfunc.py 2020-07-07
+```bash
+python scripts/create_sensfunc.py 2020-07-07 --standard SP2209+178
+```
 
-This will create a new sensitivity file for the MJD and place it into sens. Use the option `--overwrite` if you want to overwrite the previous instance.
+The generator stages each candidate separately, checks its setup, time,
+slit and response grid, and publishes it as `sens/MJD-spec1d_….fits`.
+For ALFOSC Grism 4, the response wavelength array must identify a unique
+standard trace passing the extraction checks above. Generation and flux
+calibration share the response checks below. Even with `--overwrite`,
+a failed fit or rejected candidate leaves the previous response intact.
+Older responses with no model report that the residual check was skipped.
 
 If you want to inspect the sensitivity function at a later stage do
 
@@ -250,7 +277,7 @@ python scripts/coadd_qc.py --input first.fits SPAT0248-SLIT0250-DET01 \
 The report follows the default mask updates until a repeat or 20 passes,
 including oscillating input wavelengths and zero-based pixel indices.
 
-The command only writes a new JSON report. It leaves the spectra and
+By default the command writes only a new JSON report. It leaves the spectra and
 coaddition settings unchanged. Use flux-calibrated optimal extractions
 of the same target and setup. The stock replay follows the PypeIt 3.0.0
 defaults beyond the normal five passes to diagnose the rejection masks.
@@ -258,6 +285,19 @@ A single input reports `single`. A repeated, unchanged mask gives `stable`,
 a longer repetition gives `cycle`, and no repetition within 20 passes gives
 `limit`. Exposure numbers follow the input order starting at one. Inspect
 the affected wavelengths in the individual spectra before measuring lines.
+
+Add `--experimental` to compare measured stack wavelengths and permanent
+rejection against the stock masks in the JSON report. With exactly two
+inputs, `--spike-guard` also tests isolated positive spikes. A spike must
+exceed a uniquely matched peer by five combined errors and its local
+neighbours by six single-pixel errors. Inspect the affected wavelengths,
+especially around narrow lines. Convergence alone does not establish accuracy.
+
+Use `--experimental-output trial.fits` to request a new diagnostic file.
+For multiple exposures it requires a stable trial. For one trace it keeps
+the native sampling without rejection. Either trial option enables the
+experiment. These files carry `QAONLY` and are excluded from nightly science
+products and ASCII export. The production combination command is unchanged.
 
 Compare a flux-calibrated coadd with independent ZTF photometry using the [photometry quality checks](docs/photometry_qc.md).
 
@@ -279,7 +319,7 @@ Parameter parsing is tested; the tuning still needs inspection on your spectra.
 
 > scripts/convert_spec1d.py sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009.fits datasets/2020-07-07-ZTF20aauoktk.pypeit
 
-Will create five text files `spec1d_ALDg07009_*.ascii` with different cut-offs in the blue. The default values are 3000, 3250, 3500, 3850 and 4000 Å. The last value can be tweaked with the keyword `--wlen-min`. Rows are sorted by wavelength, bad pixels are excluded, and uncertainties are computed from inverse variance. The text files contain observation metadata. In addition, a figure called `spec1d_ALDg07009*.pdf` is created.
+Will create five text files `spec1d_ALDg07009_*.ascii` with different cut-offs in the blue. The default values are 3000, 3250, 3500, 3850 and 4000 Å. The last value can be tweaked with the keyword `--wlen-min`. Rows are sorted by wavelength, bad pixels are excluded, and uncertainties are computed from inverse variance. The text files contain observation metadata. The PDF and JPG show the full extraction and a separate inspection window from the chosen cutoff to 9000 Å when available.
 
 The routine has two optional arguments `--obs-name` and `--red-name` to specify who performed the observations and who reduced the data. Write the name or list of names in quotation marks, e.g., `"John Doe"` or `"Jane Doe, John Doe"`.
 
@@ -307,7 +347,12 @@ and `KEY: value` metadata formats are accepted. Set `extra_group_ids`, `observer
 attribution before confirming an upload. Notebook outputs are cleared in the
 repository; clear them again before committing executed notebooks.
 
-The PyNOT notebook combines pixels by index. Check that the input wavelength grids agree and inspect normalization weights before combining exposures.
+For PyNOT, choose one object extension per exposure in `inputs`. The
+notebook checks target and setup, prefers the selected extension’s metadata
+and sums the exposure times. It respects bad-pixel masks, interpolates onto
+the first wavelength grid and fits relative scales over 4000–9000 Å.
+Review the scaled inputs and combined spectrum before upload. The reported
+errors omit scale uncertainty and covariance between interpolated bins.
 
 Notes:
 * If you want to upload a host spectrum, change the keyword `type` from to `source` to `host` the `data` dictionary.

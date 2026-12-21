@@ -9,6 +9,7 @@ from click.testing import CliRunner
 
 from scripts import reduce_checked as reduction
 from scripts.reduce_checked import check_trace, check_dataset
+from scripts.create_sensfunc import generate
 
 
 CONFIG = """[rdx]
@@ -104,3 +105,14 @@ class CheckedReduction(unittest.TestCase):
                 reduction.run_dataset(path, spacing=spacing)
                 self.assertIn('bspline_spacing = 1.0', path.with_suffix('.sky.pypeit').read_text())
                 self.assertEqual(path.read_text(), CONFIG)
+
+    def test_failed_generation_preserves_previous_response(self):
+        with CliRunner().isolated_filesystem(), patch('scripts.create_sensfunc.subprocess.run'):
+            Path('sens').mkdir()
+            header = fits.Header({'MJD': 60000.})
+            fits.PrimaryHDU(header=header).writeto('standard.fits')
+            old = Path('sens/60000.0000000-standard.fits')
+            old.write_bytes(b'old response')
+            with self.assertRaises(FileNotFoundError):
+                generate(Path('standard.fits'), True)
+            self.assertEqual(old.read_bytes(), b'old response')

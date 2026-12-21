@@ -273,7 +273,7 @@ def products(root, frames, issues, additional):
         try:
             with fits.open(path) as hdus:
                 h = hdus[0].header
-                if len(hdus) < 2 or hdus[1].header.get("DMODCLS") != "OneSpec":
+                if h.get("QAONLY") or len(hdus) < 2 or hdus[1].header.get("DMODCLS") != "OneSpec":
                     continue
                 if h.get("FILENAME") not in frames:
                     continue
