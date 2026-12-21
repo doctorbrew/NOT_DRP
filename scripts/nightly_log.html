@@ -35,10 +35,10 @@ dialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--line);b
 {% macro badge(v) -%}
 {% if v %}<a href="#{{v.id}}" class="badge {{'bad' if v.status!='INSIDE'}}">{{v.status}}{% if v.cross_as is defined %} · {{'%+.2f'|format(v.cross_as)}}″{% endif %}</a>{% else %}—{% endif %}
 {%- endmacro %}
-{% macro plot(stem,title,png=false) %}
-{% set jpg=stem if png else stem.with_suffix('.jpg') %}{% set pdf=stem.with_suffix('.pdf') %}
-<figure><figcaption>{{title}}<span><a download="{{jpg.name}}" href="{{link(jpg)}}">{{'PNG' if png else 'JPG'}}</a>
-{% if not png and pdf.is_file() %}<a href="{{link(pdf) if pdf.name.startswith('Extraction') else data(pdf)}}" download="{{pdf.name}}">PDF</a>{% endif %}</span></figcaption>
+{% macro plot(stem,title) %}
+{% set jpg=stem.with_suffix('.jpg') %}{% set pdf=stem.with_suffix('.pdf') %}
+<figure><figcaption>{{title}}<span><a download="{{jpg.name}}" href="{{link(jpg)}}">JPG</a>
+{% if pdf.is_file() %}<a href="{{link(pdf) if pdf.name.startswith('Extraction') else data(pdf)}}" download="{{pdf.name}}">PDF</a>{% endif %}</span></figcaption>
 <button type="button" class="enlarge" aria-label="Enlarge {{title}}"><img src="{{data(jpg)}}" alt="{{title}}" loading="lazy"></button></figure>
 {% endmacro %}
 <body><main>
@@ -57,10 +57,23 @@ dialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--line);b
 </tbody></table></div>
 <p class="caption">{{files|length}} original frames · {{counts['Acquisition']}} acquisitions · {{counts['BIAS']}} biases · {{counts['WAVE,LAMP']}} arcs · {{counts['FLAT,LAMP']}} lamp flats · Telescope observer {{frames.values()|map(attribute='observer')|unique|join(', ')}}</p></section>
 {% if issues %}<section id="issues" data-group="overview qc"><h2>Issues</h2><ul>{% for issue in issues %}<li>{{issue}}</li>{% endfor %}</ul></section>{% else %}<section id="issues" data-group="overview qc"><h2>Issues</h2>No recorded exceptions. Inspect the spectra before use.</section>{% endif %}
+{% if frames.values()|selectattr('checks','defined')|list %}
+<section id="exposure-review" data-group="overview qc"><h2>Exposure checks</h2>
+<p class="caption">Review flags are advisory. A clean row does not certify target identity or absolute calibration. Sky offsets use observed minus reference in the topocentric vacuum frame. No shift is applied.</p>
+<div class="scroll"><table><thead><tr><th>Frame</th><th>Target</th><th>Arc RMS (px)</th><th>Sky offsets (Å) · 5579 / 6302 / 6366</th><th>Review flags</th></tr></thead><tbody>
+{% for f in frames.values() if f.checks is defined %}{% set c=f.checks %}
+<tr><td><a href="#review-{{f.index}}">{{f.raw.name}}</a></td><td>{{f.target}}</td>
+<td>{{'%.3f'|format(c.arc.rms_px) if c.arc is defined else '—'}}</td>
+<td>{% if c.sky is defined %}{% for line in c.sky.lines %}{{'%+.2f'|format(line.measurement.offset_A) if line.measurement else '—'}}{{' / ' if not loop.last}}{% endfor %}{% else %}—{% endif %}</td>
+<td style="white-space:normal" class="{{'warn' if c.flags}}">{{c.flags|unique|join(' · ') or 'No flags'}}</td></tr>
+{% endfor %}</tbody></table></div></section>{% endif %}
 <section id="targets"><h2>Source review</h2>
 {% if collage %}<details data-group="acq" class="collage"><summary>Nightly slit placement · {{day}}</summary>{{plot(collage,'Acquisition and slit placement · '+day)}}</details>{% endif %}
 {% if images %}<details data-group="extract"><summary>Nightly 2D spectra · {{day}}</summary>{{plot(images,'Extraction · '+day)}}</details>
 <p class="caption" data-group="extract">Left panels show the processed detector image with available trace centres in blue. Right panels show the same image after subtraction of the saved PypeIt sky model. Each panel uses an independent asinh stretch.</p>{% endif %}
+{% if qc %}<details data-group="qc extract"><summary>Nightly spatial profiles and response · {{day}}</summary>{{plot(qc,'Spatial profiles and response · '+day)}}</details>
+<p class="caption" data-group="qc extract">Each band shows the mean signal and sky model over the same good detector pixels. Zooms show their difference around each trace. Red shading follows the geometric boxcar aperture, where available. It does not show optimal extraction weights or identify the transient.</p>{% endif %}
+{% for kind,stem in collages.items() %}<details data-group="qc"><summary>Nightly {{kind|lower}} checks · {{day}}</summary>{{plot(stem,kind+' checks · '+day)}}</details>{% endfor %}
 {% if daily %}<details data-group="spec"><summary>Nightly spectra · {{day}}</summary>{{plot(daily,'Spectra · '+day)}}</details>{% endif %}
 <p class="caption" data-group="acq">Dashed lines mark the slit edges. The signed offset increases with detector row. Placement describes acquisition time only.</p>
 {% for s in sources %}<article id="source-{{loop.index}}" class="source"><h3>{{s.name}}{% if s.alias %} / {{s.alias}}{% endif %}</h3></article>
@@ -77,19 +90,54 @@ dialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--line);b
 {% if panel.figure is defined %}{{plot(panel.figure,panel.title)}}{% endif %}
 <p class="caption">4000–9000 Å inspection window · valid pixels without smoothing · full range in FITS</p>
 <div class="links">{{file(panel.path,'Spectrum FITS')}}{% for name,trace in panel.members %}<span>{{name}} · {{trace}}</span>{% endfor %}</div></div>{% endfor %}
+{% for panel in s.panels %}
+{% if panel.comparison is defined and panel.comparison %}<div data-group="spec qc">
+{{plot(panel.comparison,panel.path.name+' / Individual exposures and coadd')}}
+<p class="caption">Native wavelength grids and masks. No smoothing or flux rescaling. The coadd can include PypeIt rejection and weighting.</p></div>{% endif %}
+{% if panel.photo is defined %}{% set ph=panel.photo %}<div data-group="qc spec">
+<h3>ZTF photometry · {{panel.path.name}}</h3>
+<p class="{{'warn' if ph.flags}}">{{ph.status|replace('_',' ')}} · MJD {{'%.5f'|format(ph.mid_mjd)}} UTC · {{ph.flags|join(', ')}}</p>
+{% if panel.photo_plot %}{{plot(panel.photo_plot,s.name+' / ZTF and synthetic AB magnitudes')}}{% endif %}
+<div class="scroll"><table><thead><tr><th>Band</th><th>Synthetic AB</th><th>ZTF AB at spectrum</th><th>Difference (mag)</th><th>Sampling</th></tr></thead><tbody>
+{% for band,b in ph.bands.items() %}<tr><td>{{band}}</td><td>{{'%.3f ± %.3f'|format(b.synthetic_ab,b.diag_err_mag) if b.synthetic_ab is defined else '—'}}</td>
+<td>{{'%.3f ± %.3f'|format(b.photometry.ab,b.photometry.err_mag) if b.photometry.ab is defined else '—'}}</td>
+<td>{{'%+.3f'|format(b.delta_mag) if b.delta_mag is defined else '—'}}</td>
+<td>{{(b.flags+b.photometry.flags)|join(', ') or 'Bracketed'}}</td></tr>{% endfor %}</tbody></table></div>
+<p class="caption">Exposure-weighted midpoint. Synthetic errors use diagonal spectral variance only. ZTF estimates interpolate bracketing nightly fluxes. Host light and slit losses can affect the comparison. No scale correction. Fritz snapshot {{ph.fetched or 'unavailable'}}.</p></div>{% endif %}
+{% endfor %}
 <div data-group="extract"><div class="label">Extraction</div>
 {% for f in s.frames %}<div id="frame-{{f.index}}"><p><b>{{f.raw.name}}</b> · {{f.state}} {% if f.version %}· PypeIt {{f.version}}{% endif %}
 {% if f.spec %} · {{file(f.spec,'1D FITS')}}{% endif %}{% if f.image %} · {{file(f.image,'2D FITS')}}{% endif %}</p>
 {% if f.pair is defined %}{{plot(f.pair, f.target+' / '+f.raw.name+' / 2D extraction')}}{% endif %}
 {% if f.traces %}<div class="scroll"><table><thead><tr><th>Trace</th><th>Spatial pixel</th><th>S/N</th><th>FWHM (px)</th><th>Wave RMS (px)</th><th>Used by</th></tr></thead><tbody>
 {% for name,t in f.traces.items() %}<tr><td>{{name}}</td>{% for value in [t.pos,t.sn,t.fwhm,t.rms] %}<td>{{'%.3f'|format(value) if value is number else '—'}}</td>{% endfor %}<td>{{t.used|join(', ') or '—'}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</div>{% endfor %}</div>
-{% if s.frames|selectattr('profiles')|list %}<div data-group="qc"><div class="label">PypeIt spatial profiles</div><div class="grid">{% for f in s.frames %}{% for p in f.profiles %}{{plot(p,f.raw.name+' / Object profile',true)}}{% endfor %}{% endfor %}</div></div>{% endif %}
+{% for f in s.frames if f.checks is defined %}<div data-group="qc" id="review-{{f.index}}">
+<div class="label">{{f.raw.name}} · Quality checks</div>
+{% if f.checks.flags %}<p class="warn">{{f.checks.flags|unique|join(' · ')}}</p>{% endif %}
+{% if f.arc_plot is defined and f.arc_plot %}{% set arc=f.checks.arc %}
+<details><summary>{{arc.dataset}} · Arc identifications and residuals · {{'%.3f'|format(arc.rms_A)}} Å RMS</summary>
+{{plot(f.arc_plot,arc.dataset+' / '+arc.file)}}
+<p class="caption">Saved lamp identifications. Residuals are the fitted vacuum solution at each centroid minus the assigned wavelength. Rejected lines are excluded from the RMS.</p>
+<div class="scroll"><table><thead><tr><th>Ion</th><th>Pixel</th><th>Vacuum ID (Å)</th><th>Residual (Å)</th><th>Fit</th></tr></thead><tbody>
+{% for l in arc.lines %}<tr><td>{{l.ion}}</td><td>{{'%.2f'|format(l.pixel)}}</td><td>{{'%.3f'|format(l.vacuum)}}</td><td>{{'%+.3f'|format(l.residual)}}</td><td>{{'Used' if l.used else 'Rejected'}}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+{% if f.sky_plot is defined and f.sky_plot %}{{plot(f.sky_plot,f.raw.name+' / Sky residuals and flexure')}}
+<p class="caption">Peak absolute residual relative to fitted line amplitude · {% for line in f.checks.sky.lines %}{{'%.1f'|format(line.vacuum_A)}} Å {{'%.1f%%'|format(100*line.measurement.residual_fraction) if line.measurement else 'unresolved'}}{{' · ' if not loop.last}}{% endfor %}. Fit errors are formal. The third line is a cross-check.</p>{% endif %}
+{% for trace,stem in f.alternatives %}{{plot(stem,f.raw.name+' / '+trace+' / Extraction comparison')}}{% endfor %}
+{% for trial in f.checks.trials|default([]) %}<p class="caption">{{trial.file}} · Experimental point-source fit · {{trial.trace}} · supplied stellar FWHM {{'%.2f'|format(trial.seeing_px)}} pixels · median reduced χ² {{'%.2f'|format(trial.chi2red)}}. For review only.</p>{% endfor %}
+{% for e in f.checks.extractions %}<p class="caption">{{e.trace}} · Blue / middle / red bands · Boxcar to optimal median ratio {% for v in e.box_over_optimal %}{{'%.2f'|format(v) if v is number else '—'}}{{' / ' if not loop.last}}{% endfor %} · Mean wing to core ratio {% for v in e.wing_over_core %}{{'%.2f'|format(v) if v is number else '—'}}{{' / ' if not loop.last}}{% endfor %}. Extended wings can reflect seeing, neighbours or host light.</p>{% endfor %}
+</div>{% endfor %}
+{% for f in s.frames if f.profile %}<div data-group="qc extract">
+{% if s.warn %}<p class="warn">Check slit placement before assigning this trace to {{s.name}}.</p>{% endif %}
+{{plot(f.profile,f.target+' / '+f.raw.name+' / Spatial profile')}}</div>{% endfor %}
 </div>{% endfor %}</section>
 <section id="calibrations" data-group="overview qc"><h2>Calibrations</h2>
 <p>Standards · {% for f in frames.values() if f.role=='Standard' %}{{f.target}} ({{f.raw.name}}) {% else %}None recorded{% endfor %}</p>
-<div class="links">{% for p in responses %}{{file(p)}}{% else %}No response matched to a standard start time.{% endfor %}</div>
+{% for r in responses %}<p>{{r.target}} · {{file(r.path,'Response FITS')}} · {{r.path.name}}</p>
+{% if r.figure is defined %}{{plot(r.figure,r.target+' / Instrument response and calibrated standard')}}
+<p class="caption">Measured zeropoints, saved response, throughput and calibrated standard over 4000–9000 Å. A matching standard does not establish which response was used for each science exposure.</p>{% endif %}
+{% else %}<p>No matching response available.</p>{% endfor %}
 {% for f in frames.values() if f.history %}<details><summary>{{f.target}} · {{f.raw.name}} · FITS history</summary><pre>{{f.history|join('\n')}}</pre></details>{% endfor %}
-<div class="links">{% for p in qa %}<a href="{{link(p)}}">{{p.parent.name}} / PypeIt QA</a>{% endfor %}</div></section>
+</section>
 <section id="archive" data-group="overview qc"><h2>Reduction archive</h2>
 {% if events %}<div class="scroll"><table><thead><tr><th>UTC</th><th>Step</th><th>Outcome</th><th>Inputs</th><th>Options</th></tr></thead>
 <tbody>{% for e in events|reverse %}<tr><td>{{e.utc}}</td><td>{{e.stage}}</td><td class="{{'warn' if e.error}}">{{e.error or 'Completed'}}</td><td>{{e.inputs}}</td><td>{{e.options}}</td></tr>{% endfor %}</tbody></table></div>

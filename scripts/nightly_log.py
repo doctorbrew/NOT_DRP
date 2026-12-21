@@ -64,7 +64,7 @@ def inventory(raw, issues):
                 image=None,
                 traces={},
                 visit=None,
-                profiles=[],
+                profile=None,
                 history=[],
                 version="",
             )
@@ -221,10 +221,6 @@ def extractions(root, day, frames, issues):
                     history=list(h.get("HISTORY", [])),
                     version=h.get("VERSPYP", ""),
                 )
-                profiles = root / "QA" / path.parent.name / "PNGs"
-                frame["profiles"] = sorted(
-                    profiles.glob(Path(name).stem + "-*_obj_prof.png")
-                )
         except (ValueError, KeyError, OSError, TypeError) as exc:
             issues.append(f"{path.name} withheld. {exc}")
     for name, f in frames.items():
@@ -375,6 +371,8 @@ def build(day, root=Path("."), output=None, run=None):
     frames, counts, files = inventory(raw, issues)
     if run is None:
         run = max((root / "QA" / "acquisition" / day).glob("run-*"), default=None)
+    if run is not None:
+        run = run.resolve()
     visits = acquisition(raw, run, frames, issues)
     if not visits:
         run = None
@@ -429,24 +427,56 @@ def build(day, root=Path("."), output=None, run=None):
             )
         )
     archive = sorted(p for p in (root / "datasets").glob(day + "-*") if p.is_file())
-    qa = sorted((root / "QA").glob(day + "-*/*.html"))
-    standards = {f["utc"] for f in frames.values() if f["role"] == "Standard"}
+    standards = {f["utc"]: f for f in frames.values() if f["role"] == "Standard"}
     responses = []
     for path in sorted((root / "sens").glob("*.fits")):
         try:
-            if fits.getheader(path).get("DATE-OBS") in standards:
-                responses.append(path)
-                responses.extend(sorted(path.parent.glob(path.stem + "_*.pdf")))
+            h = fits.getheader(path)
+            standard = standards.get(h.get("DATE-OBS"))
+            if not standard:
+                continue
+            if (
+                h.get("PYP_SPEC") != "not_alfosc"
+                or h.get("DISPNAME") != standard["grism"].replace("#", "")
+                or h.get("DECKER") != standard["slit"]
+            ):
+                issues.append(
+                    f"{path.name} · Standard setup mismatch. Response withheld."
+                )
+                continue
+            responses.append(dict(path=path, target=standard["target"]))
         except OSError:
             issues.append(f"Unreadable response {path.name}")
+    qc = None
+    if responses or any(f["image"] for f in frames.values()):
+        try:
+            if __package__:
+                from .nightly_qc import diagnostics
+            else:
+                from nightly_qc import diagnostics
+            qc = diagnostics(frames, responses, day, dest / "figures", issues)
+        except Exception as exc:
+            issues.append(f"QC previews incomplete. {exc}")
+    validation = {}
+    collages = {}
+    if frames:
+        try:
+            if __package__:
+                from .nightly_review import review
+            else:
+                from nightly_review import review
+            cache = (run.parent if run else root / "QA" / "acquisition" / day) / "cache"
+            validation, collages = review(
+                root, day, frames, panels, cache, dest / "figures", issues
+            )
+        except Exception as exc:
+            issues.append(f"Exposure checks incomplete. {exc}")
     assets = {}
 
     def data(path):
         content = path.read_bytes()
         assets[link(path)] = hashlib.sha256(content).hexdigest()
-        mime = {".jpg": "image/jpeg", ".png": "image/png", ".pdf": "application/pdf"}[
-            path.suffix
-        ]
+        mime = {".jpg": "image/jpeg", ".pdf": "application/pdf"}[path.suffix]
         return "data:" + mime + ";base64," + base64.b64encode(content).decode("ascii")
 
     def link(path):
@@ -473,7 +503,8 @@ def build(day, root=Path("."), output=None, run=None):
         issues=issues,
         events=events,
         archive=archive,
-        qa=qa,
+        qc=qc,
+        collages=collages,
         responses=responses,
         run=run,
         collage=collage,
@@ -491,6 +522,7 @@ def build(day, root=Path("."), output=None, run=None):
         raw=list(frames),
         issues=issues,
         sha256=assets,
+        validation=validation,
     )
     publish(dest / "report.json", json.dumps(manifest, indent=2))
     publish(dest / "index.html", html)
@@ -512,18 +544,49 @@ def build(day, root=Path("."), output=None, run=None):
     "run",
     type=click.Path(path_type=Path, file_okay=False, exists=True),
 )
-@click.option("--open", "show", is_flag=True, help="Open the refreshed log in a browser.")
-@click.option("--open-only", is_flag=True, help="Open the saved log without rebuilding it.")
-def main(day, root, output, run, show, open_only):
-    """Refresh or view a nightly log offline without running PypeIt or acquisition fitting."""
-    if open_only and (show or run):
-        raise click.UsageError("--open-only cannot be combined with --open or --acquisition-run")
+@click.option(
+    "--open", "show", is_flag=True, help="Open the refreshed log in a browser."
+)
+@click.option(
+    "--open-only", is_flag=True, help="Open the saved log without rebuilding it."
+)
+@click.option(
+    "--refresh-photometry",
+    is_flag=True,
+    help="Update local Fritz AB photometry and missing SVO profiles before rebuilding.",
+)
+def main(day, root, output, run, show, open_only, refresh_photometry):
+    """Refresh or view saved products offline unless --refresh-photometry is requested."""
+    if open_only and (show or run or refresh_photometry):
+        raise click.UsageError(
+            "--open-only cannot be combined with refresh or rebuild options"
+        )
     try:
         if open_only:
             path = report_dir(day, root, output) / "index.html"
             if not path.is_file():
                 raise click.ClickException(f"No saved nightly log at {path}")
         else:
+            if refresh_photometry:
+                if __package__:
+                    from .acquisition_catalogs import refresh_photometry as fetch
+                else:
+                    from acquisition_catalogs import refresh_photometry as fetch
+                report_dir(day, root, output)
+                frames, _, _ = inventory(root / "raw" / day, [])
+                if run and not acquisition(
+                    root.resolve() / "raw" / day, run, frames, []
+                ):
+                    raise click.ClickException(
+                        "Check the acquisition run before refreshing its cache"
+                    )
+                cache = (
+                    run.parent if run else root / "QA" / "acquisition" / day
+                ) / "cache"
+                fetch(
+                    [f["target"] for f in frames.values() if f["role"] == "Science"],
+                    cache,
+                )
             path = build(day, root, output, run)
         click.echo(path)
         if show or open_only:

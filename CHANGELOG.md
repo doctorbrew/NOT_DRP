@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Draw spatial profiles, response curves, lamp and sky residuals from FITS.
+  Flag individual exposures and compare coadds, extraction methods and ZTF
+  photometry without changing the spectra. Include verified host trials
+  and nightly QC collages.
 - Publish an offline nightly HTML log as reduction stages finish, with
   original acquisition figures, exposure and trace membership, masked
   spectrum previews, two-dimensional sky checks, downloads and issues.

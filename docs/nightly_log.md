@@ -75,14 +75,31 @@ project plotting dependencies and LaTeX. Subsequent refreshes reuse plots.
 - The HTML embeds the acquisition JPGs and PDFs without redrawing, cropping
   or re-encoding them as images. The log manifest records checksums of the
   embedded files. Other downloads, including FITS, DS9 regions, ASCII files,
-  large extraction PDFs and PypeIt QA pages, use local relative links.
+  large extraction PDFs and response FITS files, use local relative links.
   Keep the original directory layout. The report can contain private data.
 - The extraction table reports PypeIt trace metadata. Flux columns indicate
   their presence only. The 2D panels show DET01-SCIIMG and its difference
   from DET01-SKYMODEL, with independent stretches. Dashed blue curves on
-  the first panel are extracted trace centres. The object profiles are the
-  original PypeIt diagnostics. Standard response candidates are matched by
-  UTC start time. Consult the individual FITS histories for actual usage.
+  the first panel are extracted trace centres.
+- **Spatial profiles** in Extraction and QC show the mean processed signal
+  and sky in the 4000–5500, 5500–7000 and 7000–9000 Å bands. Each band
+  includes its lower bound and excludes its upper bound. NOT_DRP uses the
+  detector wavelength map and identical finite pixels with zero BPMMASK
+  and positive finite IVARRAW for both curves. The lower rows zoom in on
+  the difference around each trace, within 45 spatial pixels. The red line
+  gives the median trace centre for that band. Shading follows fractional
+  boxcar coverage from TRACE_SPAT and BOX_R_PIX (legacy BOX_RADIUS), not
+  the optimal weights. The files do not establish which pixels went into
+  the original sky fit. A strong trace alone cannot identify a transient.
+- **Calibrations** shows the measured zeropoints, saved response curve,
+  throughput and calibrated standard. A reference model is overlaid when
+  supplied by the response file. Candidate files must match the standard
+  start time, instrument, grism and slit. Consult the FITS histories for
+  actual usage. The calibrated standard is an internal consistency check.
+- NOT_DRP draws the QC panels from FITS with the shared LaTeX plot style,
+  saving individual PDFs and 300 dpi JPGs plus a dated single-page QC
+  collage. Missing inputs are flagged in Issues. Stock PypeIt plots stay
+  in their original directories and are never substituted into the report.
 - The builder matches spec1d and spec2d by raw filename, target, instrument,
   start time, grism and slit. Multiple candidates are flagged. For a OneSpec
   coadd the log checks the named spec1d inputs and trace extensions in HISTORY.
@@ -94,3 +111,83 @@ project plotting dependencies and LaTeX. Subsequent refreshes reuse plots.
   root for coadds and ASCII exports. A recorded coaddition can also supply
   a different output path. Partial calibration copies in separate directories
   are not silently substituted. Unassociated telluric products require review.
+
+## Exposure and coadd checks
+
+The exposure table links to the corresponding QC rows. The report records
+the numbers and flags under `validation.exposures` and `validation.coadds`
+in `report.json`. These provisional screens request human inspection.
+They never move the wavelength scale, rescale fluxes, replace an extraction
+or send a product to another service. Missing evidence is reported explicitly.
+
+### Wavelengths
+
+- Each arc panel uses the single-slit WaveCalib named in the DET01 spec2d
+  header, under the current reduction's calibs directory. The slit ID,
+  accepted line count, wavelength endpoints and pipeline RMS must agree
+  with the saved solution. The table retains assigned vacuum wavelengths,
+  pixels, ion labels and fit membership, including rejected lines. The
+  residual is the interpolated saved solution at the line centroid minus
+  its assigned wavelength. The displayed Å RMS excludes rejected lines.
+  The exposure table flags a saved RMS above 0.30 pixel. This checks the
+  existing fit and cannot independently establish line identity.
+- Sky checks use median off-trace detector counts and the corresponding
+  median sky-subtracted residuals. The central 200 pixels exclude at
+  least 20 pixels or twice the trace FWHM around each trace. Masked
+  pixels and nonpositive inverse variance are excluded. Rows require
+  25 samples. Dividing WAVEIMG by VEL_CORR returns the topocentric grid.
+  The [O I] references are 5577.338, 6300.304 and 6363.776 Å in air,
+  converted to vacuum before fitting. The first two are anchors. The
+  third provides a separate check.
+- Each centroid comes from a Gaussian plus linear continuum within 30 Å.
+  Require amplitude above eight times the fit residual scatter, a resolved
+  width inside the fit bounds and a formal centroid error at most 2 Å.
+  Review missing anchors, offsets or disagreement above 3 Å and peak
+  absolute sky residuals above 10% of the fitted amplitude. Sky offsets
+  describe the saved product after any reduction corrections. A low
+  residual does not rule out an offset of the object within the slit.
+
+### Extraction and possible host light
+
+- Review S/N below 5 or missing, missing products, unverified slit placement,
+  ambiguous traces and uncalibrated science extractions. For coadds, only
+  the trace IDs recorded in HISTORY enter the member comparison. Separate
+  curves preserve their masks and native wavelength grids.
+- The extraction comparison shows optimal and boxcar spectra for the
+  coadd inputs, or all traces before coaddition. In each spatial-profile
+  band the ratio uses separate medians of at least 30 valid samples.
+  The signed wing-to-core ratio uses mean sky-subtracted counts at
+  12–24 pixels from the trace versus within 8 pixels. Review ratios above
+  0.10 or boxcar deviations above 20% in at least two bands. Seeing,
+  neighbouring sources and sky subtraction can also cause these flags.
+- For an independently constrained point-source fit, follow
+  [host extraction](host_photometry.md) and write trials under
+  `QA/host/YYYY-MM-DD/`. Rebuild the log to see the experimental fit
+  alongside its original extraction. The raw ID, target, trace and both
+  FITS SHA-256 hashes must match. No seeing or target position is guessed.
+
+### ZTF comparison
+
+New online acquisition queries cache the matching Fritz ZTF g and r AB
+measurements alongside the pinned SVO photon profiles. The log reads
+these locally. With FRITZ_TOKEN available, update a pre-existing cache or
+add late observations by running
+
+```bash
+python scripts/nightly_log.py 2026-12-19 --refresh-photometry
+```
+
+Include the same root, output and acquisition-run options as for the original
+build. This option performs network reads. Keep the report and its private
+photometry cache local. Acquisition `--offline` and ordinary log rebuilds
+perform no photometry downloads.
+
+The photometric comparison uses the exposure-weighted midpoint of the
+verified coadd members. The filter IDs, support, photon convention, XML
+hashes, snapshot date, bracketing epochs, uncertainties and flags are in
+the manifest. See [photometric conventions](host_photometry.md) for the
+integration, coverage and timing rules. Withhold magnitude differences
+if any contributor lacks confirmed in-slit acquisition. Never extrapolate
+missing ZTF epochs. Review differences above 0.20 mag in either band
+or 0.15 mag in g−r. Difference photometry and a host-inclusive spectrum
+can differ even with accurate flux calibration.

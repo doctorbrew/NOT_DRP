@@ -61,7 +61,19 @@ def fritz(target, cache, offline, warnings):
 
     def photometry():
         points = []
-        for p in request("/photometry"):
+        rows = request("/photometry?format=mag&magsys=ab")
+        try:
+            cache_measurements(target, cache, rows)
+            if not any(r.get("obj_id") == target for r in rows):
+                raise ValueError("No matching photometry")
+            if __package__:
+                from .photometry_qc import filters
+            else:
+                from photometry_qc import filters
+            list(filters(cache / "filters", download=True))
+        except Exception as exc:
+            warnings.append(f"Photometry cache incomplete ({type(exc).__name__})")
+        for p in rows:
             if (
                 str(p.get("filter")).startswith("ztf")
                 and p.get("mag") is not None
@@ -164,3 +176,48 @@ def references(header, cache, offline, warnings):
         stars,
         template,
     )
+
+
+def cache_measurements(target, cache, rows):
+    """Keep only the ZTF AB fields needed for offline spectral checks."""
+    from datetime import datetime, timezone
+
+    if not re.fullmatch(r"ZTF\d{2}[a-z]{7}", target, re.I):
+        raise ValueError("Invalid ZTF identifier")
+    keys = "obj_id instrument_name filter mjd mag magerr magsys origin".split()
+    data = [
+        {key: r.get(key) for key in keys}
+        for r in rows
+        if r.get("obj_id") == target
+        and r.get("instrument_name") == "ZTF"
+        and r.get("filter") in ("ztfg", "ztfr")
+        and str(r.get("magsys")).lower() == "ab"
+        and r.get("mag") is not None
+        and r.get("magerr") is not None
+    ]
+    snapshot = dict(fetched=datetime.now(timezone.utc).isoformat(), data=data)
+    with NamedTemporaryFile(mode="w", dir=cache, delete=False) as tmp:
+        json.dump(snapshot, tmp, allow_nan=False)
+    Path(tmp.name).replace(cache / f"{target}_photometry.json")
+
+
+def refresh_photometry(targets, cache):
+    """Explicit read-only refresh for older nights and late-arriving photometry."""
+    if __package__:
+        from .photometry_qc import filters
+    else:
+        from photometry_qc import filters
+    cache.mkdir(parents=True, exist_ok=True)
+    list(filters(cache / "filters", download=True))
+    token = os.environ.get("FRITZ_TOKEN")
+    if not token:
+        raise ValueError("FRITZ_TOKEN unavailable")
+    for target in sorted(set(targets)):
+        if not re.fullmatch(r"ZTF\d{2}[a-z]{7}", target, re.I):
+            continue
+        rows = get(
+            f"https://fritz.science/api/sources/{target}/photometry",
+            params={"format": "mag", "magsys": "ab"},
+            headers={"Authorization": "token " + token},
+        ).json()["data"]
+        cache_measurements(target, cache, rows)

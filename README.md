@@ -49,7 +49,14 @@ Notes:
 
 Open `QA/nightly/YYYY-MM-DD/index.html` for the observing log, acquisition
 figures, extraction and sky checks, spectra, issues, calibration history
-and downloads. On a local desktop, successful dataset preparation opens the
+and downloads. The QC view includes arc IDs, sky-line residuals, exposure
+flags, spatial profiles, response curves, alternative extractions, coadd
+members and ZTF comparisons. Figures use LaTeX and dvipng and include
+individual PDFs, 300 dpi JPGs and nightly collages. See the
+[exposure checks](docs/nightly_log.md#exposure-and-coadd-checks) for
+thresholds and [host extraction](docs/host_photometry.md) for optional trials.
+
+On a local desktop, successful dataset preparation opens the
 log once per night. If you start with `reduce_checked.py`, the first successful
 science extraction opens it. Later steps update the file. Reload the tab to
 see new products. Use `--no-open-log` to skip opening or `--open-log` to
