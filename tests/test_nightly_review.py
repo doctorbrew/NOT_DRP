@@ -1,6 +1,5 @@
 """Numerical, provenance and offline regression checks for the nightly review."""
 
-import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -143,22 +142,23 @@ class ReviewTests(unittest.TestCase):
 
     def test_cache_scope_midpoint_and_off_slit_veto(self):
         target = "ZTF26abcdefg"
-        records = [
-            dict(
-                obj_id=target,
-                instrument_name="ZTF",
-                mjd=60000.0,
-                filter="ztfg",
-                mag=19.0,
-                magerr=0.05,
-                magsys="ab",
-                private="omit",
-            )
-        ]
-        catalogs.cache_measurements(
-            target, self.root, records + [dict(records[0], obj_id="elsewhere")]
+        row = dict(
+            objectId=target,
+            programid=1,
+            isdiffpos="t",
+            fid=1,
+            jd=2460000.5,
+            ra=11.0,
+            dec=1.0,
+            magpsf=19.0,
+            sigmapsf=0.05,
+            candid=123,
         )
-        snap = json.loads((self.root / (target + "_photometry.json")).read_text())
+        with patch.object(catalogs.requests, "post") as post:
+            post.return_value.json.return_value = [
+                {"i:" + k: v for k, v in row.items()} | {"private": "omit"}
+            ]
+            snap = catalogs.fink_snapshot(target, self.root, False)
         self.assertEqual(len(snap["data"]), 1)
         self.assertNotIn("private", snap["data"][0])
         base = dict(
@@ -184,6 +184,7 @@ class ReviewTests(unittest.TestCase):
         ) as validate:
             report, _, _ = review.photometry(panel, frames, self.root)
         self.assertAlmostEqual(validate.call_args.args[-1], 60000.0 + 125 / 86400)
+        self.assertEqual(report["provider"], "Fink")
         self.assertEqual(report["status"], "identity_unverified")
         self.assertNotIn("delta_gr", report)
         self.assertNotIn("delta_mag", report["bands"]["g"])

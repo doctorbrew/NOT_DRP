@@ -95,25 +95,103 @@ class Acquisition(unittest.TestCase):
             ((120.0, 2.0), "TCS", 0, None, None),
         )
 
-    def test_fritz_filter_and_cached_replay(self):
-        rows = [dict(ra=1.0, dec=2.0, mag=19.0, filter="ztfg")]
+    def fink_row(self, **fields):
+        row = dict(
+            objectId=self.sc["OBJECT"],
+            candid=3637502412815015004,
+            fid=1,
+            jd=2461392.0,
+            magpsf=19.2,
+            sigmapsf=0.1,
+            ra=120.0,
+            dec=2.0,
+            programid=1,
+            isdiffpos="t",
+        )
+        return {"i:" + k: v for k, v in dict(row, **fields).items()}
+
+    def test_public_detections_and_offline_replay(self):
+        target = self.sc["OBJECT"]
+        good = self.fink_row()
+        rows = [good, good, self.fink_row(fid=2, candid=45, isdiffpos=1)]
         rows += [
-            dict(rows[0], **bad)
-            for bad in [dict(ra=None), dict(mag=None), dict(filter="other")]
-        ]
-        with patch.dict("os.environ", FRITZ_TOKEN="fake"), patch.object(
-            catalogs, "get"
-        ) as get:
-            get.return_value.json.side_effect = [
-                {"data": dict(id=self.sc["OBJECT"], ra=1.0, dec=2.0)},
-                {"data": rows},
+            self.fink_row(candid=46, **bad)
+            for bad in [
+                dict(programid=2),
+                dict(isdiffpos="f"),
+                dict(magpsf=None),
+                dict(sigmapsf=0),
+                dict(ra=None),
+                dict(dec=91),
+                dict(fid=7),
+                dict(ra=np.nan),
             ]
-            res = catalogs.fritz(self.sc["OBJECT"], self.root, False, [])
-            self.assertEqual(res[2], [[1.0, 2.0]])
-            self.assertEqual(
-                len(catalogs.fritz(self.sc["OBJECT"], self.root, True, [])[2]), 1
+        ]
+        rows.append(dict(self.fink_row(candid=47), **{"d:tag": "upperlim"}))
+        with patch.object(catalogs.requests, "post") as post:
+            post.return_value.json.return_value = rows
+            snap = catalogs.fink_snapshot(target, self.root, False)
+            self.assertEqual(post.call_args.args[0], catalogs.FINK_URL)
+            self.assertNotIn("headers", post.call_args.kwargs)
+            self.assertEqual([r["filter"] for r in snap["data"]], ["ztfg", "ztfr"])
+            self.assertEqual(snap["data"][0]["mjd"], 61391.5)
+            self.assertEqual(snap["data"][0]["candid"], str(good["i:candid"]))
+            self.assertEqual(catalogs.fink_snapshot(target, self.root), snap)
+            self.assertEqual(post.call_count, 1)
+            for bad in [
+                [],
+                [self.fink_row(objectId="ZTF25zzzzzzz")],
+                [good, self.fink_row(dec=1)],
+            ]:
+                post.return_value.json.return_value = bad
+                with self.assertRaises(ValueError):
+                    catalogs.fink_snapshot(target, self.root, False, refresh=True)
+                self.assertEqual(catalogs.fink_snapshot(target, self.root), snap)
+
+    def test_tns_exact_alias_and_separate_fink_median(self):
+        target = self.sc["OBJECT"]
+        obj = dict(
+            objname="2025abc",
+            name_prefix="SN",
+            radeg=120.0001,
+            decdeg=2.0,
+            internal_names="ATLAS25xyz, " + target,
+        )
+        with patch.dict(
+            "os.environ", TNS_BOT_ID="42", TNS_BOT_NAME="test", TNS_API_KEY="dummy"
+        ), patch.object(catalogs.requests, "post") as post:
+            post.return_value.json.side_effect = [
+                {"data": [dict(objname="2025abc")]},
+                {"data": dict(obj, internal_names=target + "x")},
+                {"data": {"reply": [dict(objname="2025abc")]}},
+                {"data": {"reply": obj}},
+                [self.fink_row(), self.fink_row(candid=34, ra=120.00002)],
+            ]
+            with self.assertRaisesRegex(ValueError, "mismatch"):
+                catalogs.tns_position(target, self.root, False)
+            catalogs.tns_position(target, self.root, False)
+            catalogs.fink_snapshot(target, self.root, False)
+            origin, alias, label, pts, *_ = catalogs.references(
+                self.sc, self.root, True, []
             )
-            self.assertEqual(get.call_count, 2)
+            self.assertEqual(
+                (origin, label, alias), ((120.0001, 2.0), "TNS", "SN 2025abc")
+            )
+            self.assertAlmostEqual(np.median(pts[:, 0]), 120.00001)
+            self.assertEqual(post.call_count, 5)
+            for path in self.root.glob("*.json"):
+                self.assertNotIn("dummy", path.read_text())
+
+    def test_legacy_fritz_caches_are_never_positions(self):
+        target = self.sc["OBJECT"]
+        (self.root / f"{target}.json").write_text('[1,2,"old"]')
+        (self.root / f"{target}_ztf.json").write_text("[[1,2]]")
+        with patch.object(catalogs.requests, "post") as post:
+            origin, _, label, pts, *_ = catalogs.references(
+                self.sc, self.root, True, []
+            )
+            post.assert_not_called()
+        self.assertEqual((origin, label, len(pts)), ((120.0, 2.0), "TCS", 0))
 
     def night(self):
         # The catalogue is displaced from the header WCS. Recover both the
@@ -172,7 +250,7 @@ class Acquisition(unittest.TestCase):
         w, stars = self.night()
         for dy, status in [(0, "INSIDE"), (-9, "OUTSIDE"), (2, "REVIEW")]:
             origin = w.all_pix2world([[200, 200 + dy]], 0)
-            refs = (origin[0], "", "Fritz", origin.copy(), stars, None)
+            refs = (origin[0], "", "TNS", origin.copy(), stars, None)
             with patch.object(qa, "references", return_value=refs), patch.object(
                 qa.geom, "direct_shift", return_value=np.zeros(2)
             ), patch("scripts.acquisition_plot.draw") as draw:
@@ -192,10 +270,34 @@ class Acquisition(unittest.TestCase):
                     json.loads((out / "report.json").read_text())["rows"], rows
                 )
 
+    def test_changed_snapshot_or_legacy_report_forces_new_acquisition(self):
+        w, stars = self.night()
+        coords = w.all_pix2world([[200, 200], [201, 200]], 0)
+        refs = (coords[0], "", "TNS", coords, stars, None)
+        root = self.root / "out"
+        with patch.object(qa, "references", return_value=refs), patch.object(
+            qa.geom, "direct_shift", return_value=np.zeros(2)
+        ), patch("scripts.acquisition_plot.draw"):
+            old, _ = qa.generate(self.raw, root)
+            path = old / "report.json"
+            report = json.loads(path.read_text())
+            report.pop("reference_policy")
+            path.write_text(json.dumps(report))
+            current, _ = qa.generate(self.raw, root, reuse=True)
+            self.assertNotEqual(old, current)
+            snapshot = catalogs.fink_path(old.parent / "cache", self.sc["OBJECT"])
+            snapshot.write_text('{"revision":1}')
+            fresh, _ = qa.generate(self.raw, root, reuse=True)
+            self.assertNotEqual(fresh, current)
+            snapshot.write_text('{"revision":2}')
+            latest, _ = qa.generate(self.raw, root, reuse=True)
+            self.assertNotEqual(fresh, latest)
+            self.assertEqual((fresh / snapshot.name).read_text(), '{"revision":1}')
+
     def test_conflicting_positions_need_review(self):
         w, stars = self.night()
         positions = w.all_pix2world([[200, 200], [200, 190]], 0)
-        refs = (positions[0], "", "Fritz", positions[1:], stars, None)
+        refs = (positions[0], "", "TNS", positions[1:], stars, None)
         with patch.object(qa, "references", return_value=refs), patch.object(
             qa.geom, "direct_shift", return_value=np.zeros(2)
         ), patch("scripts.acquisition_plot.draw"):

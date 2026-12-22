@@ -58,14 +58,19 @@ def centroid(d, x, y):
     return fit[2:4] + [x, y]
 
 
-def solve(d, w, h, gaia, origin):
-    """Fit pixel coordinates as an affine function of the nominal TAN projection."""
+def gaia_pixels(w, h, gaia):
+    """Propagate Gaia DR3 to the exposure date and project to zero-based pixels."""
     dt = Time(h["DATE-OBS"]).jyear - 2016.0
     ra = gaia["ra"] + np.ma.filled(gaia["pmra"], 0) * dt / 3.6e6 / np.cos(
         np.deg2rad(gaia["dec"])
     )
     dec = gaia["dec"] + np.ma.filled(gaia["pmdec"], 0) * dt / 3.6e6
-    xy = w.all_world2pix(np.c_[ra, dec], 0)
+    return w.all_world2pix(np.c_[ra, dec], 0)
+
+
+def solve(d, w, h, gaia, origin):
+    """Fit pixel coordinates as an affine function of the nominal TAN projection."""
+    xy = gaia_pixels(w, h, gaia)
     ref = w.all_world2pix([origin], 0)[0]
     s = peaks(d)
     if len(s) < 6 or len(xy) < 6:

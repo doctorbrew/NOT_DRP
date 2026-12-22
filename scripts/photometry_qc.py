@@ -114,7 +114,7 @@ def synthetic(data, curve, step=0.25):
 
 
 def nightly(records, target, mid, band):
-    """Filter Fritz AB detections, deduplicate alerts and form weighted nightly means."""
+    """Filter ZTF AB detections, deduplicate alerts and form weighted nightly means."""
     pool = []
     for r in records:
         if r['obj_id'] != target or r['filter'] != 'ztf' + band or r['instrument_name'] != 'ZTF':

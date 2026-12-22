@@ -553,7 +553,7 @@ def build(day, root=Path("."), output=None, run=None):
 @click.option(
     "--refresh-photometry",
     is_flag=True,
-    help="Update local Fritz AB photometry and missing SVO profiles before rebuilding.",
+    help="Update public Fink ZTF photometry and missing SVO profiles before rebuilding.",
 )
 def main(day, root, output, run, show, open_only, refresh_photometry):
     """Refresh or view saved products offline unless --refresh-photometry is requested."""

@@ -15,10 +15,10 @@ from astropy.io import fits
 
 if __package__:
     from . import acquisition_geometry as geom
-    from .acquisition_catalogs import references
+    from .acquisition_catalogs import REFERENCE_POLICY, ZTF_ID, TNS_ID, references
 else:
     import acquisition_geometry as geom
-    from acquisition_catalogs import references
+    from acquisition_catalogs import REFERENCE_POLICY, ZTF_ID, TNS_ID, references
 
 
 def visits(raw):
@@ -136,7 +136,9 @@ def export(stem, data, w, h, positions, label, edges):
     with open(str(stem) + ".reg", "w") as stream:
         print("# Region file format: DS9 version 4.1\nimage", file=stream)
         for (x, y), kind, name in zip(
-            w.all_world2pix(positions, 1), ["cross", "circle"], [label, "ZTF median"]
+            w.all_world2pix(positions, 1),
+            ["cross", "circle"],
+            [label, "Fink ZTF median"],
         ):
             print(
                 f"point({x:.3f},{y:.3f}) # point={kind} 10 color=red text={{{name}}}",
@@ -187,6 +189,7 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
         stats.update(
             alias=alias,
             position_source=label,
+            centroid_source="Fink" if len(pts) else label,
             ra_deg=origin[0],
             dec_deg=origin[1],
             n_ztf=len(pts),
@@ -226,8 +229,10 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
             reasons.append("Unconfirmed pointing shift")
         if abs(abs(delta) - width / 2) <= max(0.25, 2 * rms):
             reasons.append("Position near slit edge")
-        if label == "TCS":
+        if label == "TCS" and not len(pts):
             reasons.append("Only telescope catalogue position available")
+        if label == "TCS" and len(pts) == 1:
+            reasons.append("Single Fink detection without TNS confirmation")
         if len(pts) and (
             0 < stats["n_inside"] < len(pts)
             or (abs(offsets[0, 1]) <= width / 2) != (abs(delta) <= width / 2)
@@ -269,6 +274,20 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
     return stats, views, extent, offsets
 
 
+def reference_inputs(cache, rows):
+    """Fingerprint the broker inputs so refreshed positions invalidate reuse."""
+    files = {}
+    for row in rows:
+        target = row["target"]
+        if not (ZTF_ID.fullmatch(target) or TNS_ID.fullmatch(target)):
+            continue
+        for provider in ("tns", "fink"):
+            path = cache / f"{target}_{provider}.json"
+            if path.is_file():
+                files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return files
+
+
 def generate(raw, root, offline=False, reuse=False):
     """Keep immutable nightly runs. Reuse complete products for unchanged inputs."""
     day = raw.name
@@ -287,7 +306,12 @@ def generate(raw, root, offline=False, reuse=False):
     if reuse and prior:
         report = json.loads(prior.read_text())
         if (
-            report.get("raw") == str(raw.resolve())
+            report.get("reference_policy") == REFERENCE_POLICY
+            and report.get("reference_sha256")
+            == reference_inputs(cache, report["rows"])
+            and report.get("reference_sha256")
+            == reference_inputs(prior.parent, report["rows"])
+            and report.get("raw") == str(raw.resolve())
             and report["inputs"] == inputs
             and report["complete"]
             and all((prior.parent / p).is_file() for p in report["products"])
@@ -333,19 +357,25 @@ def generate(raw, root, offline=False, reuse=False):
             )
             writer.writeheader()
             writer.writerows(rows)
+        snapshots = reference_inputs(cache, rows)
+        for name in snapshots:
+            (out / name).write_bytes((cache / name).read_bytes())
         report = dict(
+            reference_policy=REFERENCE_POLICY,
+            reference_sha256=snapshots,
             raw=str(raw.resolve()),
             inputs=inputs,
             rows=rows,
             products=[p.name for p in out.iterdir()],
             figure_sha256={
                 p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in out.iterdir() if p.suffix in (".pdf", ".jpg")
+                for p in out.iterdir()
+                if p.suffix in (".pdf", ".jpg")
             },
             complete=all(
                 r["status"] not in ("UNAVAILABLE", "UNREGISTERED")
-                and "Fritz unavailable" not in r["warnings"]
-                and "ZTF photometry unavailable" not in r["warnings"]
+                and "Fink detections unavailable" not in r["warnings"]
+                and "TNS unavailable" not in r["warnings"]
                 for r in rows
             ),
         )
@@ -390,7 +420,7 @@ else:
 @click.option(
     "--offline", is_flag=True, help="Only use previously cached reference data."
 )
-@logged('Acquisition QA', 'raw')
+@logged("Acquisition QA", "raw")
 def main(raw, output, offline):
     """Regenerate an observing night from its raw/YYYY-MM-DD folder."""
     result = generate(raw, output, offline)

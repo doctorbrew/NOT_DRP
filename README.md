@@ -66,14 +66,29 @@ Repeat `--target NAME` to limit processing. Prefix standards with `STD-`.
 
 ## Nightly reduction log
 
-Open `QA/nightly/YYYY-MM-DD/index.html` for the observing log, acquisition
-figures, extraction and sky checks, spectra, issues, calibration history
-and downloads. The QC view includes arc IDs, sky-line residuals, exposure
-flags, spatial profiles, response curves, alternative extractions, coadd
-members and ZTF comparisons. Figures use LaTeX and dvipng and include
-individual PDFs, 300 dpi JPGs and nightly collages. See the
-[exposure checks](docs/nightly_log.md#exposure-and-coadd-checks) for
-thresholds and [host extraction](docs/host_photometry.md) for optional trials.
+Open `QA/nightly/YYYY-MM-DD/index.html` and start with **Reduction Overview**.
+Click a placement badge to inspect the acquisition or a frame in **Exposure
+checks** to see its diagnostics. Expand the arrows for methods and file details.
+
+| Section | What to check |
+| --- | --- |
+| Observing log | Match each target and standard to its UTC start, raw frame, slit, exposure time and airmass. |
+| Issues | Expand the count to see failed steps, missing products and warnings about source identity. |
+| Exposure checks | Compare arc RMS, [O I] sky offsets and the estimated slit loss at 5500 Å across exposures. |
+| Source review | Open a nightly collage or jump to a target for its individual figures. |
+| Acquisition | Compare the survey, open and through-slit images. Check the Fink median and catalogue position against the slit edges. |
+| Spectra | Compare each exposure with the coadd and check synthetic g and r magnitudes against public ZTF photometry. |
+| Extraction | Inspect the 2D spectrum before and after sky subtraction. Check trace positions, S/N, widths and coadd membership. |
+| QC | Inspect sky line residuals, boxcar versus optimal fluxes and [slit losses](docs/nightly_log.md#slit-losses-at-the-observed-peak). The model uses the observed peak and leaves the spectrum unchanged. |
+| Calibrations | Review the standard, zeropoints, response curve and throughput. Check FITS history for the response used. |
+| Reduction archive | Find command outcomes, acquisition measurements, dataset files and the raw inventory. |
+| Downloads | Retrieve FITS spectra and ASCII exports by blue wavelength cutoff. Check identity warnings before sharing. |
+
+Choose **Forest** (green and ivory, default), **Atlantic** (blue and white)
+or **Dusk** (lavender on charcoal) in the header. Themes leave figure colours
+unchanged. Figures are available as PDFs and 300 dpi JPGs, individually
+and in nightly collages. See [QC thresholds](docs/nightly_log.md#exposure-and-coadd-checks)
+and [optional host extraction](docs/host_photometry.md).
 
 On a local desktop, successful dataset preparation opens the
 log once per night. If you start with `reduce_checked.py`, the first successful
@@ -103,8 +118,9 @@ status and `QA/acquisition/YYYY-MM-DD/run-*/SlitPlacement_YYYY-MM-DD.pdf`
 before assigning a spectrum to a transient. An **OUTSIDE** warning can
 coexist with a successful extraction of a bright galaxy.
 
-The check queries Gaia DR3 and Legacy Surveys by sky position and uses
-`FRITZ_TOKEN` for ZTF source and detection positions when available.
+The check uses public Fink ZTF detections for the transient centroid,
+an optional TNS catalogue cross-check, Gaia DR3 for registration and
+Legacy Surveys for the reference image. No Fritz token is needed for QA.
 Use `--offline` to restrict acquisition QA to local data or `--no-acquisition`
 to skip it. The check is advisory and does not change the reduction.
 For previous nights, regenerate just the plots with
@@ -370,7 +386,7 @@ supported spectroscopy workflow. The LRIS helpers remain legacy code.
 python -B -m unittest discover -s tests -v
 ```
 
-The focused checks use synthetic spectra and mocked Fritz requests. They do not
+The focused checks use synthetic spectra and mocked Fink, TNS and Fritz requests. They do not
 reduce observing data, fit tellurics, generate plots, or upload spectra.
 
 See [CHANGELOG.md](CHANGELOG.md) for the imported changes and the

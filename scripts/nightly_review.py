@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 from pathlib import Path
-import json
 import re
 import hashlib
 
@@ -12,12 +11,15 @@ from astropy.time import Time
 
 if __package__:
     from . import nightly_wavelength as wavelength, photometry_qc as phot
+    from .acquisition_catalogs import fink_snapshot, fink_path
     from .nightly_qc import BANDS, Diagnostic, save, read_profiles
-    from . import nightly_review_plots as plots
+    from . import nightly_review_plots as plots, slit_losses
 else:
     import nightly_wavelength as wavelength, photometry_qc as phot
+    from acquisition_catalogs import fink_snapshot, fink_path
     from nightly_qc import BANDS, Diagnostic, save, read_profiles
     import nightly_review_plots as plots
+    import slit_losses
 
 
 def spectrum(data, prefix="", fluxed=True):
@@ -135,12 +137,13 @@ def photometry(panel, frames, cache):
             weights=seconds,
         )
     )
-    source = cache / f"{target}_photometry.json"
-    snapshot = json.loads(source.read_text()) if source.exists() else {}
+    source = fink_path(cache, target)
+    snapshot = fink_snapshot(target, cache) if source.exists() else {}
     records = snapshot.get("data", [])
     profiles = list(phot.filters(cache / "filters"))
     result = phot.validate(panel["path"], records, profiles, mid)
     result["fetched"] = snapshot.get("fetched")
+    result["provider"] = "Fink"
     result["photometry_sha256"] = (
         hashlib.sha256(source.read_bytes()).hexdigest() if source.exists() else None
     )
@@ -186,7 +189,9 @@ def review(root, day, frames, panels, cache, folder, issues):
     checks = {}
     combinations = {}
     arc_stems = {}
+    stellar_fits = {}
     errors = (
+        RuntimeError,
         ValueError,
         TypeError,
         KeyError,
@@ -219,6 +224,43 @@ def review(root, day, frames, panels, cache, folder, issues):
         title = f"{f['target']} / {Path(name).stem}"
         if f["role"] == "Science" and (f["visit"] or {}).get("status") != "INSIDE":
             title += " / Check slit placement"
+        visit = f["visit"]
+        if (
+            f["role"] == "Science"
+            and visit
+            and visit["status"] in ("INSIDE", "OUTSIDE")
+        ):
+            try:
+                key = visit["stem"]
+                if key not in stellar_fits:
+                    stellar_fits[key] = slit_losses.acquisition_psf(
+                        visit, cache, f["raw"].parent
+                    )
+                loss, profile, paths = slit_losses.estimate(f, stellar_fits[key])
+                row["slit_loss"] = loss
+                f["loss_plot"] = plot(
+                    "SlitLoss",
+                    title + " / Observed peak (point-source model)",
+                    (*paths, f["raw"]),
+                    plots.slit_loss,
+                    (loss, profile),
+                )
+                f["loss_csv"] = (
+                    "vacuum_A,DAR_across_arcsec,T_observed_peak,loss_observed_peak,T_centred,T_requested,loss_requested\n"
+                    + "".join(
+                        f"{w:.0f},{d:.6f},{t:.6f},{l:.6f},{c:.6f},{r:.6f},{1-r:.6f}\n"
+                        for w, d, t, l, c, r in zip(
+                            loss["wave_A"],
+                            loss["dar_as"],
+                            loss["transmission"],
+                            loss["loss"],
+                            loss["centered"],
+                            loss["requested_transmission"],
+                        )
+                    )
+                )
+            except errors as exc:
+                row["slit_loss_error"] = str(exc)
         if f["image"]:
             try:
                 path = wavelength.arc_path(root, f["image"])
@@ -241,7 +283,14 @@ def review(root, day, frames, panels, cache, folder, issues):
             info, data = wavelength.sky(f)
             row["sky"] = info
             flags.extend(info["flags"])
-            f["sky_plot"] = plot("Sky", title, inputs, plots.sky, (info, data), 2)
+            f["sky_plot"] = plot(
+                "Sky",
+                title + " / Sky line residuals",
+                inputs,
+                plots.sky,
+                (info, data),
+                2,
+            )
         except errors as exc:
             flags.append(f"Sky unavailable ({exc})")
         try:

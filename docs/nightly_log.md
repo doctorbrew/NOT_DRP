@@ -7,6 +7,12 @@ and jump to a target, or click a placement flag. Click a figure to enlarge
 it and click again for native resolution. The nightly collages expand above
 the individual targets.
 
+The header offers **Forest** (default), **Atlantic** and **Dusk**.
+The browser remembers your choice when it allows local storage for the
+report. Switching themes preserves the selected view and expanded sections.
+Printed pages use the light palette. Figures and downloads keep their
+original colours.
+
 ## Opening the browser
 
 On a local desktop, `create_datasets.py` opens the log after successful
@@ -55,7 +61,7 @@ in this checkout were joined with
 ```bash
 python scripts/nightly_log.py 2026-12-19 \
   --root ../notreduce/2026-12-19 --output QA/nightly \
-  --acquisition-run QA/acquisition-validation/QA/acquisition/2026-12-19/run-20261220-162222-045780
+  --acquisition-run QA/acquisition-validation/QA/acquisition/2026-12-19/run-20261221-175552-003611
 ```
 
 Keep distinct reductions in separate output roots. The index and its
@@ -137,14 +143,15 @@ or send a product to another service. Missing evidence is reported explicitly.
   its assigned wavelength. The displayed Å RMS excludes rejected lines.
   The exposure table flags a saved RMS above 0.30 pixel. This checks the
   existing fit and cannot independently establish line identity.
-- Sky checks use median off-trace detector counts and the corresponding
+- **Sky line residuals** use median off-trace detector counts and the corresponding
   median sky-subtracted residuals. The central 200 pixels exclude at
   least 20 pixels or twice the trace FWHM around each trace. Masked
   pixels and nonpositive inverse variance are excluded. Rows require
   25 samples. Dividing WAVEIMG by VEL_CORR returns the topocentric grid.
-  The [O I] references are 5577.338, 6300.304 and 6363.776 Å in air,
-  converted to vacuum before fitting. The first two are anchors. The
-  third provides a separate check.
+  The atmospheric [O I] lines at 5577.338, 6300.304 and 6363.776 Å in air
+  appear at **5578.89, 6302.05 and 6365.54 Å in vacuum**. The first two
+  are anchors. The third provides a separate check. These windows test
+  the saved background subtraction. The sky fit covers the spectrum.
 - Each centroid comes from a Gaussian plus linear continuum within 30 Å.
   Require amplitude above eight times the fit residual scatter, a resolved
   width inside the fit bounds and a formal centroid error at most 2 Å.
@@ -152,6 +159,83 @@ or send a product to another service. Missing evidence is reported explicitly.
   absolute sky residuals above 10% of the fitted amplitude. Sky offsets
   describe the saved product after any reduction corrections. A low
   residual does not rule out an offset of the object within the slit.
+
+### Slit losses at the observed peak
+
+The QC view shows a stellar profile, across-slit differential atmospheric
+refraction (DAR) and transmission for each eligible science exposure.
+Download the CSV for 4000–9000 Å in 25 Å steps. Transmission and loss
+are fractions. The summary gives the point-source loss at 5500 Å at
+the **observed peak**, even when the requested transient missed the slit.
+The red curve follows this peak. The dashed curve shows the same PSF
+centred at every wavelength. CSV columns ending in `_observed_peak` use
+the peak, while `_requested` uses the requested position. For OUTSIDE
+placements the latter appears in a separate placement check. The
+identification warning and photometry veto remain in force.
+
+The acquisition also gives a broadband estimate for extended light.
+Project the measured slit edges onto the open frame and compare sky-subtracted
+counts inside the slit with all counts inside the same circular aperture
+around the observed peak. The sky is the median in a 10–20″ annulus.
+Fractional pixel coverage is included at both boundaries. The 1.0, 1.5
+and 2.0″ radii show how the answer depends on the aperture. These fractions
+include host light and any blended neighbours. They cannot establish a
+total loss for a galaxy or an absolute flux correction for the spectrum.
+
+1. Require a registered INSIDE or OUTSIDE acquisition, a consistent
+   horizontal slit and ADC out. Measure the slit width from the sky
+   profile of the through-slit image. Find a unique significant peak
+   within 2″ of the central column. Use the fitted open-to-slit shift to
+   locate its counterpart in the open frame. A quadratic fit to the
+   central 5 × 5 pixels measures the unclipped peak. The signed offset
+   increases with detector row. When extractions exist, require a unique
+   trace within 0.8″ along the slit in detector coordinates and check
+   coadd membership. Ambiguous matches suppress the estimate. A match
+   establishes spatial consistency only.
+2. Fit circular Moffat profiles with a local background plane to isolated
+   Gaia stars in the open image. Exclude the central 10″ and reject
+   saturated, faint, poorly fitted and discrepant sources. Require at
+   least three stars. Report median seeing, median β and the median
+   absolute deviation of stellar FWHMs. This scatter measures differences
+   across the field and does not include subsequent seeing changes.
+3. Use header airmass and sidereal time to sample five equal time bins.
+   Project differential refraction onto the slit normal using
+   sin(parallactic angle − directed slit PA). The WCS supplies the sign
+   and [NOT FIELD](https://www.not.iac.es/instruments/alfosc/arbang.html)
+   checks the axis modulo 180°. The calculation uses the geometry in
+   [ESO's DAR guide](https://www.eso.org/sci/software/pyhdrl/pyhdrl-site/user/func/dar.html)
+   with [ERFA refraction coefficients](https://raw.githubusercontent.com/liberfa/erfa/master/src/refco.c).
+   Assume 760 hPa, 10 °C, 30% relative humidity and a 5500 Å reference
+   for centring and seeing. Scale the measured FWHM by
+   (X / X_acquisition)^0.6 × (λ / 5500 Å)^−0.2 using the
+   [Kolmogorov approximation](https://www.hq.eso.org/sci/libraries/SPIE2016/9910-111.pdf#page=4).
+4. Integrate the normalized circular Moffat along an infinitely long slit,
+   then across its width. The marginal distribution is Student t with
+   ν = 2β − 2 degrees of freedom and scale α / √ν for Moffat radius α.
+   Average the resulting transmission over time. The JSON includes the
+   star fits, geometry, atmosphere and curves under each exposure's
+   `slit_loss`. Missing inputs or unsupported geometry can leave a
+   `slit_loss_error` instead.
+
+For a hypothetical high-airmass exposure with measured centring, use
+
+```python
+from scripts.slit_losses import slit_losses
+
+model = slit_losses(
+    [4000, 5500, 9000], width_as=0.988, seeing_as=1.0, beta=3.0,
+    airmass=2.1, slit_pa_deg=0, parallactic_deg=60, offset_as=0.12,
+)
+print(model["transmission"], model["loss"])
+```
+
+For dithered data, supply each frame's own geometry and across-slit
+offset. An along-slit dither alone does not move the image across the
+slit. The automatic calculation assumes the acquisition offset persists
+for the associated exposures. It excludes guiding drift, host light,
+finite extraction apertures and losses in the calibration standard.
+No flux correction is applied. Validate the wavelength dependence on
+independently centred standards before using it for continuum fits.
 
 ### Extraction and possible host light
 
@@ -174,19 +258,23 @@ or send a product to another service. Missing evidence is reported explicitly.
 
 ### ZTF comparison
 
-New online acquisition queries cache the matching Fritz ZTF g and r AB
-measurements alongside the pinned SVO photon profiles. The log reads
-these locally. With FRITZ_TOKEN available, update a pre-existing cache or
-add late observations by running
+New acquisitions cache [public Fink alerts](https://doc.ztf.fink-broker.org/services/search/objectid/)
+as `<target>_fink.json` alongside the pinned SVO photon profiles. The
+log reads g and r AB difference photometry from this snapshot offline.
+Public coverage can be sparser than previous private snapshots. Missing
+epochs stay missing. To update the light curves for older nights or add
+late observations, run
 
 ```bash
 python scripts/nightly_log.py 2026-12-19 --refresh-photometry
 ```
 
 Include the same root, output and acquisition-run options as for the original
-build. This option performs network reads. Keep the report and its private
-photometry cache local. Acquisition `--offline` and ordinary log rebuilds
-perform no photometry downloads.
+build. This option performs network reads. It leaves the centroid of the
+saved acquisition unchanged. To update placement, regenerate the
+[acquisition](acquisition.md) as well. Keep the report and its cache
+local. Acquisition `--offline` and ordinary log rebuilds perform no
+photometry downloads.
 
 The photometric comparison uses the exposure-weighted midpoint of the
 verified coadd members. The filter IDs, support, photon convention, XML

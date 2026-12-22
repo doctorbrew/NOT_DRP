@@ -86,7 +86,7 @@ def draw(results, day, stem):
             name += " / " + safe(stats["alias"])
         caption = stats["status"]
         if len(offsets):
-            label = "ZTF median" if len(offsets) > 1 else stats["position_source"]
+            label = "Fink median" if len(offsets) > 1 else stats["position_source"]
             caption += rf" $\quad$ {label} $\Delta_\perp = {stats['cross_as']:+.2f}^{{\prime\prime}}$"
         head = rf"{name} $\qquad$ {w:.1f}$^{{\prime\prime}}$ slit $\qquad$ {caption}"
         fig.text(
@@ -107,7 +107,7 @@ def draw(results, day, stem):
             mfc="none",
             mew=2,
             ls="none",
-            label="Median ZTF position",
+            label="Fink ZTF median",
         ),
         Line2D(
             [],

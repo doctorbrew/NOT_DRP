@@ -30,15 +30,15 @@ history, for example to fetch a new reference snapshot.
 
 Look under `YYYY-MM-DD/run-*/` in the output root. Each run preserves
 earlier results. The automatic hooks reuse the latest complete run when the
-raw path, original file inventory, sizes and modification times match and
-all listed products exist.
+raw path, original file inventory, sizes, modification times, reference
+policy and broker snapshot hashes match and all listed products exist.
 
 - `SlitPlacement_YYYY-MM-DD` shows the night on one page. Individual
   `*_acquisition` plots use the same panels. Both have PDF and 300 dpi JPG
   versions. Grey scales are stretched independently for inspection.
 - Blue lines mark the nominal slit edges about the measured centre. The
-  cross marks the catalogue position and the open red circle marks the
-  coordinate-wise median ZTF detection position when available. Marker
+  cross marks the TNS or telescope catalogue position and the open red
+  circle marks the coordinate-wise median Fink ZTF position. Marker
   sizes do not represent positional errors.
 - Load a registered `*_open.fits`, `*_slit.fits` or optional `*_wide.fits`
   with its matching `.reg` in DS9. Only a central segment of each edge is
@@ -80,9 +80,34 @@ that shift. The review thresholds are provisional. A shift disagreement
 over 0.25 arcsec, proximity to an edge within the larger of 0.25 arcsec
 and twice the Gaia RMS, or conflicting inclusion tests require inspection.
 
-For ZTF identifiers the code reads the source and ZTF photometry with
-magnitudes and coordinates from Fritz. If unavailable, it falls back to
-the telescope catalogue coordinates (OBJRA in hours and OBJDEC in degrees).
+## Public centroid and catalogue cross-check
+
+For exact ZTF names the pipeline queries the
+[Fink object API](https://doc.ztf.fink-broker.org/services/search/objectid/).
+It uses valid public alerts (program 1) with positive difference flux in
+g, r or i. Each candidate ID contributes once. Require finite coordinates,
+0 < PSF magnitude < 90 and 0 < magnitude error < 1 mag. Upper limits,
+negative differences and forced positions are excluded. The median gives
+each alert equal weight, unwrapping RA around the catalogue before taking
+the two coordinate medians. It uses the full cached history. The field
+`centroid_source` identifies the adopted position and `position_source`
+identifies the catalogue cross. The [slit-loss calculation](nightly_log.md#slit-losses-at-the-observed-peak)
+still locates the observed peak from the actual acquisition images.
+
+TNS supplies an object position and name when a ZTF alias matches
+uniquely or the target is named AT/SN. Online TNS queries use the existing
+`TNS_BOT_ID`, `TNS_BOT_NAME` and `TNS_API_KEY` environment variables.
+Fink works without them. If TNS is unavailable, the cross uses OBJRA in
+hours and OBJDEC in degrees. If Fink is unavailable, the catalogue
+position is used on its own. A telescope position alone or a single
+Fink alert without TNS confirmation requires review. Conflicting slit
+inclusion also requires review.
+
+Each run keeps copies of the reference snapshots and their SHA-256
+hashes. Old Fritz positions are ignored on regeneration. To update the
+centroid after refreshing photometry, rerun acquisition QA and rebuild
+the log with that acquisition run. An existing run stays immutable.
+
 Gaia DR3 and Legacy Surveys DR10 r queries use sky coordinates. Missing
 DR10 coverage leaves the reference panel blank. The local nightly
 `cache/` holds reference files and coordinates, including potentially

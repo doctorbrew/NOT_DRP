@@ -1,5 +1,6 @@
 """Small local snapshots for ALFOSC acquisition QA. All network access is read-only."""
 
+from datetime import datetime, timezone
 import io
 import json
 import os
@@ -14,8 +15,8 @@ from astropy.table import Table
 from astropy.wcs import WCS
 
 
-def cached(path, offline, fetch, decode):
-    if path.exists():
+def cached(path, offline, fetch, decode, *, refresh=False):
+    if path.exists() and not refresh:
         return decode(path.read_bytes())
     if offline:
         raise ValueError("not cached")
@@ -40,56 +41,178 @@ def position(ra, dec):
     return ra, dec
 
 
-def fritz(target, cache, offline, warnings):
-    token = os.environ.get("FRITZ_TOKEN")
-    url = "https://fritz.science/api/sources/" + target
+FINK_URL = "https://api.ztf.fink-portal.org/api/v1/objects"
+ZTF_ID = re.compile(r"ZTF\d{2}[a-z]{7}", re.I)
+TNS_ID = re.compile(r"(?:AT|SN)\s*(\d{4}[a-zA-Z]+)", re.I)
+REFERENCE_POLICY = "fink-valid-positive-v1+tns-v1"
 
-    def request(suffix=""):
-        if not token:
-            raise ValueError("FRITZ_TOKEN unavailable")
-        return get(url + suffix, headers={"Authorization": "token " + token}).json()[
-            "data"
-        ]
 
-    def source():
-        obj = request()
-        if obj["id"].lower() != target.lower():
-            raise ValueError("Fritz ID mismatch")
+def fink_path(cache, target):
+    if not ZTF_ID.fullmatch(target):
+        raise ValueError("Invalid ZTF identifier")
+    return cache / f"{target}_fink.json"
+
+
+def fetch_fink(target):
+    """Fetch valid public ZTF alerts. Do not mix in forced points or upper limits."""
+    fields = "objectId candid jd fid magpsf sigmapsf ra dec isdiffpos programid".split()
+    response = requests.post(
+        FINK_URL,
+        json={
+            "objectId": target,
+            "columns": ",".join("i:" + k for k in fields),
+            "output-format": "json",
+        },
+        timeout=(5, 20),
+    )
+    response.raise_for_status()
+    rows = response.json()
+    if not isinstance(rows, list):
+        raise ValueError("Unexpected Fink response")
+    data = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("i:objectId") != target:
+            raise ValueError("Fink object mismatch")
+        if (
+            row.get("d:tag", "valid") != "valid"
+            or row.get("i:programid") != 1
+            or str(row.get("i:isdiffpos")).lower() not in ("t", "1", "true")
+            or row.get("i:fid") not in (1, 2, 3)
+        ):
+            continue
+        try:
+            ra, dec = position(row["i:ra"], row["i:dec"])
+            jd, mag, err = (
+                float(row["i:" + key]) for key in ("jd", "magpsf", "sigmapsf")
+            )
+            candid = str(row["i:candid"])
+        except (ValueError, TypeError, KeyError):
+            continue
+        if not (
+            candid.isdigit()
+            and int(candid) > 0
+            and np.isfinite(jd + mag + err)
+            and jd > 2400000.5
+            and 0 < mag < 90
+            and 0 < err < 1
+        ):
+            continue
+        item = dict(
+            obj_id=target,
+            candid=candid,
+            ra=ra,
+            dec=dec,
+            mjd=jd - 2400000.5,
+            instrument_name="ZTF",
+            filter={1: "ztfg", 2: "ztfr", 3: "ztfi"}[row["i:fid"]],
+            mag=mag,
+            magerr=err,
+            magsys="ab",
+            origin="Fink",
+        )
+        if candid in data and data[candid] != item:
+            raise ValueError("Conflicting Fink candidate ID")
+        data[candid] = item
+    return json.dumps(
+        dict(
+            provider="Fink",
+            target=target,
+            fetched=datetime.now(timezone.utc).isoformat(),
+            data=list(data.values()),
+        ),
+        allow_nan=False,
+    ).encode()
+
+
+def fink_snapshot(target, cache, offline=True, refresh=False):
+    """Read or atomically replace a validated snapshot. Failed queries never erase it."""
+    path = fink_path(cache, target)
+
+    def decode(payload):
+        snapshot = json.loads(payload)
+        if (
+            snapshot["target"] != target
+            or snapshot["provider"] != "Fink"
+            or not snapshot["data"]
+        ):
+            raise ValueError("Missing or mismatched Fink detections")
+        seen = set()
+        for row in snapshot["data"]:
+            if (
+                row["obj_id"] != target
+                or row["candid"] in seen
+                or row["origin"] != "Fink"
+            ):
+                raise ValueError("Invalid cached Fink detection")
+            position(row["ra"], row["dec"])
+            seen.add(row["candid"])
+        return snapshot
+
+    return cached(path, offline, lambda: fetch_fink(target), decode, refresh=refresh)
+
+
+def tns_position(target, cache, offline):
+    """Resolve the exact ZTF alias or a named SN/AT. Keep only the object position."""
+    named = TNS_ID.fullmatch(target)
+    if not named and not ZTF_ID.fullmatch(target):
+        raise ValueError("Unsupported TNS lookup")
+
+    def query(endpoint, **params):
+        marker = dict(
+            tns_id=int(os.environ["TNS_BOT_ID"]),
+            type="bot",
+            name=os.environ["TNS_BOT_NAME"],
+        )
+        response = requests.post(
+            "https://www.wis-tns.org/api/get/" + endpoint,
+            headers={"User-Agent": "tns_marker" + json.dumps(marker)},
+            data={"api_key": os.environ["TNS_API_KEY"], "data": json.dumps(params)},
+            timeout=(5, 20),
+            allow_redirects=False,
+        )
+        response.raise_for_status()
+        data = response.json()["data"]
+        return data.get("reply", data) if isinstance(data, dict) else data
+
+    def fetch():
+        if named:
+            name = named[1]
+        else:
+            hits = query("search", internal_name=target, internal_name_exact_match=1)
+            if not isinstance(hits, list) or len(hits) != 1:
+                raise ValueError("No unique TNS match")
+            name = hits[0]["objname"]
+        obj = query("object", objname=name, photometry="0", spectra="0")
+        if obj["objname"] != name or (
+            not named
+            and target.lower()
+            not in re.split(r"[,;\s]+", obj["internal_names"].lower())
+        ):
+            raise ValueError("TNS ID mismatch")
         return json.dumps(
-            [*position(obj["ra"], obj["dec"]), obj.get("tns_name") or ""]
+            dict(
+                target=target,
+                alias=f"{obj['name_prefix']} {name}",
+                ra=obj["radeg"],
+                dec=obj["decdeg"],
+            )
         ).encode()
 
-    def photometry():
-        points = []
-        rows = request("/photometry?format=mag&magsys=ab")
-        try:
-            cache_measurements(target, cache, rows)
-            if not any(r.get("obj_id") == target for r in rows):
-                raise ValueError("No matching photometry")
-            if __package__:
-                from .photometry_qc import filters
-            else:
-                from photometry_qc import filters
-            list(filters(cache / "filters", download=True))
-        except Exception as exc:
-            warnings.append(f"Photometry cache incomplete ({type(exc).__name__})")
-        for p in rows:
-            if (
-                str(p.get("filter")).startswith("ztf")
-                and p.get("mag") is not None
-                and p.get("ra") is not None
-                and p.get("dec") is not None
-            ):
-                points.append(position(p["ra"], p["dec"]))
-        return json.dumps(points).encode()
+    def decode(payload):
+        row = json.loads(payload)
+        if row["target"] != target or not TNS_ID.fullmatch(row["alias"]):
+            raise ValueError("Invalid TNS match")
+        return position(row["ra"], row["dec"]), row["alias"]
 
-    ra, dec, alias = cached(cache / f"{target}.json", offline, source, json.loads)
-    try:
-        pts = cached(cache / f"{target}_ztf.json", offline, photometry, json.loads)
-    except (ValueError, KeyError, TypeError, requests.RequestException) as exc:
-        warnings.append(f"ZTF photometry unavailable ({type(exc).__name__})")
-        pts = []
-    return position(ra, dec), alias, pts
+    return cached(cache / f"{target}_tns.json", offline, fetch, decode)
+
+
+def cache_filters(cache):
+    if __package__:
+        from .photometry_qc import filters
+    else:
+        from photometry_qc import filters
+    list(filters(cache / "filters", download=True))
 
 
 def gaia(ra, dec):
@@ -141,12 +264,30 @@ def references(header, cache, offline, warnings):
     target = header["OBJECT"]
     points, alias, label = [], "", "TCS"
     origin = None
-    if re.fullmatch(r"ZTF\d{2}[a-z]{7}", target, re.I):
+    ztf = ZTF_ID.fullmatch(target)
+    errors = (ValueError, KeyError, TypeError, OSError, requests.RequestException)
+    if ztf:
         try:
-            origin, alias, points = fritz(target, cache, offline, warnings)
-            label = "Fritz"
-        except (ValueError, KeyError, TypeError, requests.RequestException) as exc:
-            warnings.append(f"Fritz unavailable ({type(exc).__name__}), using TCS")
+            snapshot = fink_snapshot(target, cache, offline)
+            points = [(r["ra"], r["dec"]) for r in snapshot["data"]]
+        except errors as exc:
+            warnings.append(f"Fink detections unavailable ({type(exc).__name__})")
+        if not offline and points:
+            try:
+                cache_filters(cache)
+            except errors as exc:
+                warnings.append(f"Filter cache incomplete ({type(exc).__name__})")
+    tns_enabled = all(
+        os.environ.get(k) for k in ("TNS_BOT_ID", "TNS_BOT_NAME", "TNS_API_KEY")
+    )
+    if (ztf or TNS_ID.fullmatch(target)) and (
+        tns_enabled or (cache / f"{target}_tns.json").exists()
+    ):
+        try:
+            origin, alias = tns_position(target, cache, offline)
+            label = "TNS"
+        except errors as exc:
+            warnings.append(f"TNS unavailable ({type(exc).__name__}), using TCS cross")
     if origin is None:
         origin = position(15 * float(header["OBJRA"]), header["OBJDEC"])
     key = "%.8f_%.8f" % origin
@@ -178,46 +319,10 @@ def references(header, cache, offline, warnings):
     )
 
 
-def cache_measurements(target, cache, rows):
-    """Keep only the ZTF AB fields needed for offline spectral checks."""
-    from datetime import datetime, timezone
-
-    if not re.fullmatch(r"ZTF\d{2}[a-z]{7}", target, re.I):
-        raise ValueError("Invalid ZTF identifier")
-    keys = "obj_id instrument_name filter mjd mag magerr magsys origin".split()
-    data = [
-        {key: r.get(key) for key in keys}
-        for r in rows
-        if r.get("obj_id") == target
-        and r.get("instrument_name") == "ZTF"
-        and r.get("filter") in ("ztfg", "ztfr")
-        and str(r.get("magsys")).lower() == "ab"
-        and r.get("mag") is not None
-        and r.get("magerr") is not None
-    ]
-    snapshot = dict(fetched=datetime.now(timezone.utc).isoformat(), data=data)
-    with NamedTemporaryFile(mode="w", dir=cache, delete=False) as tmp:
-        json.dump(snapshot, tmp, allow_nan=False)
-    Path(tmp.name).replace(cache / f"{target}_photometry.json")
-
-
 def refresh_photometry(targets, cache):
-    """Explicit read-only refresh for older nights and late-arriving photometry."""
-    if __package__:
-        from .photometry_qc import filters
-    else:
-        from photometry_qc import filters
+    """Refresh public light curves without changing past acquisition measurements."""
     cache.mkdir(parents=True, exist_ok=True)
-    list(filters(cache / "filters", download=True))
-    token = os.environ.get("FRITZ_TOKEN")
-    if not token:
-        raise ValueError("FRITZ_TOKEN unavailable")
+    cache_filters(cache)
     for target in sorted(set(targets)):
-        if not re.fullmatch(r"ZTF\d{2}[a-z]{7}", target, re.I):
-            continue
-        rows = get(
-            f"https://fritz.science/api/sources/{target}/photometry",
-            params={"format": "mag", "magsys": "ab"},
-            headers={"Authorization": "token " + token},
-        ).json()["data"]
-        cache_measurements(target, cache, rows)
+        if ZTF_ID.fullmatch(target):
+            fink_snapshot(target, cache, offline=False, refresh=True)

@@ -5,6 +5,7 @@ from contextlib import chdir
 import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -151,6 +152,39 @@ class NightlyLog(unittest.TestCase):
             data = (page.parent / link).read_bytes()
             self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
             self.assertIn(base64.b64encode(data).decode(), html)
+
+    def test_theme_controls_are_separate_from_report_views(self):
+        html = log.build(self.day, self.root).read_text()
+        self.assertIn('role="radiogroup" aria-label="Report theme"', html)
+        choices = re.findall(r'<input type="radio" name="theme" value="(\w+)"( checked)?>', html)
+        self.assertEqual(choices, [("forest", " checked"), ("atlantic", ""), ("dusk", "")])
+        self.assertIn('data-mode="all" aria-pressed="true"', html)
+        self.assertIn('<select aria-label="Jump to target">', html)
+
+    def test_compact_log_keeps_warnings_visible_and_explanations_collapsed(self):
+        self.row["warnings"] = "Registration needs a manual check"
+        (self.run / f"SlitPlacement_{self.day}.jpg").write_bytes(b"collage")
+        self.save()
+        html = log.build(self.day, self.root).read_text()
+        self.assertNotRegex(html, r"<details\b[^>]*\bopen\b")
+        # This small night has no nested FITS history or calibration details.
+        visible = re.sub(r"</summary>.*?</details>", "", html, flags=re.S)
+        for label in (
+            "Outside the slit",
+            "-2.00",
+            "Identity unverified",
+            "How to read the QC flags",
+            "Astrometry and files",
+        ):
+            self.assertIn(label, visible)
+        for note in (
+            self.row["warnings"],
+            "Positive offsets follow",
+            "12–24 pixels",
+            "measured minus reference",
+        ):
+            self.assertIn(note, html)
+            self.assertNotIn(note, visible)
 
     def test_no_stale_success_and_no_cross_target_binding(self):
         self.row["target"] = "Other"

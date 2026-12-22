@@ -90,7 +90,7 @@ def sky(axes, heading, title, payload):
     for (ax, zoom), line, (x, y, r) in zip(axes.T, info["lines"], series):
         ax.axhline(0, lw=1, ls=":", color=".4")
         ax.axvline(0, lw=1.4, ls="--", color=".25")
-        (a,) = ax.plot(x, y, color=BLUE, label="Off-trace signal")
+        (a,) = ax.plot(x, y, color=BLUE, label="Off-trace sky")
         (b,) = ax.plot(x, r, color=RED, label="After sky subtraction")
         m = line["measurement"]
         value = (
@@ -98,7 +98,7 @@ def sky(axes, heading, title, payload):
             if not m
             else rf"{m['offset_A']:+.2f} $\pm$ {m['formal_error_A']:.2f}"
         )
-        ax.set_title(rf"{line['vacuum_A']:.2f} \,\AA\ / {value}")
+        ax.set_title(rf"[O I] {line['vacuum_A']:.2f} \,\AA\ / {value}")
         zoom.plot(x, r, color=RED)
         zoom.axhline(0, lw=1, ls=":", color=".4")
         zoom.axvline(0, lw=1.4, ls="--", color=".25")
@@ -112,7 +112,7 @@ def sky(axes, heading, title, payload):
     legend(
         heading,
         title,
-        [a, b, Line2D([], [], color=".25", ls="--", label="Topocentric reference")],
+        [a, b, Line2D([], [], color=".25", ls="--", label="Vacuum reference")],
     )
 
 
@@ -187,8 +187,23 @@ def photometry(axes, heading, title, payload):
         ax.set_title("ZTF " + band)
         ax.set_xlabel("Days from spectrum")
         ax.set_xlim(-13, 13)
-        ax.invert_yaxis()
+        if not points[band]:
+            ax.text(
+                0.5,
+                0.83,
+                "No Fink detections in window",
+                ha="center",
+                transform=ax.transAxes,
+            )
+        lo, hi = ax.get_ylim()
+        if hi - lo < 0.5:
+            mid = (lo + hi) / 2
+            lo, hi = mid - 0.25, mid + 0.25
+        ax.set_ylim(hi, lo)
         set_plotparams(ax, xticks=(5, 1), yticks=None)
+        ax.ticklabel_format(axis="y", style="plain", useOffset=False)
+        if not points[band] and "synthetic_ab" not in b:
+            ax.set_yticks([])
     axes[0, 0].set_ylabel("AB magnitude")
     delta.set_xlim(-0.5, 1.5)
     delta.set_title("Spectrum minus ZTF")
@@ -211,10 +226,67 @@ def photometry(axes, heading, title, payload):
                 marker="o",
                 mfc="white",
                 ls="",
-                label="ZTF nightly mean",
+                label="Fink ZTF nightly mean",
             ),
             Line2D(
                 [], [], color=RED, marker="s", mfc="white", ls="", label="Synthetic"
             ),
+        ],
+    )
+
+
+def slit_loss(axes, heading, title, payload):
+    """Stellar fit, chromatic displacement and transmission at the observed peak."""
+    info, (radius, profile) = payload
+    psf, shift, throughput = axes[0]
+    f, beta = info["seeing_as"], info["beta"]
+    r = np.linspace(0, 2.5, 151)
+    model = (1 + 4 * np.expm1(np.log(2) / beta) * (r / f) ** 2) ** (-beta)
+    psf.plot(radius, profile, "o", ms=6, mfc="white", color=BLUE)
+    psf.plot(r, model, color=RED)
+    psf.set_title(
+        rf"{len(info['stars'])} stars / FWHM {f:.2f}$^{{\prime\prime}}$ / $\beta={beta:.2f}$"
+    )
+    psf.set_xlabel("Radius (arcsec)")
+    psf.set_ylabel("Relative intensity")
+    psf.set_xlim(0, 2.5)
+    set_plotparams(psf, xticks=(0.5, 0.1), yticks=None)
+
+    wave = info["wave_A"]
+    shift.plot(wave, info["dar_as"], color=BLUE)
+    shift.axhline(0, color=".45", lw=1, ls=":")
+    shift.set_title(
+        rf"$X={info['airmass_mid']:.2f}$ / $q-\mathrm{{PA}}={info['relative_pa_deg']:+.1f}^\circ$"
+    )
+    shift.set_ylabel("Across-slit DAR (arcsec)")
+    bound = 1.15 * max(0.05, max(map(abs, info["dar_as"])))
+    shift.set_ylim(-bound, bound)
+    throughput.plot(wave, 100 * np.array(info["centered"]), color=BLUE, ls="--")
+    throughput.plot(wave, 100 * np.array(info["transmission"]), color=RED)
+    throughput.set_title(
+        rf"Slit {info['width_as']:.2f}$^{{\prime\prime}}$ / offset {info['offset_as']:+.2f}$^{{\prime\prime}}$"
+    )
+    throughput.set_ylabel(r"Transmission (\%)")
+    throughput.set_ylim(0, 102)
+    for ax in (shift, throughput):
+        ax.set_xlim(wave[0], wave[-1])
+        ax.set_xlabel(WAVE)
+        set_plotparams(ax, xticks=(1000, 200), yticks=None)
+    legend(
+        heading,
+        title,
+        [
+            Line2D(
+                [],
+                [],
+                color=BLUE,
+                marker="o",
+                mfc="white",
+                ls="none",
+                label="Field stars",
+            ),
+            Line2D([], [], color=RED, label="Moffat fit"),
+            Line2D([], [], color=BLUE, ls="--", label="Perfectly centred"),
+            Line2D([], [], color=RED, label="Observed peak"),
         ],
     )

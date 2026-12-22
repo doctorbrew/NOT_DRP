@@ -2,154 +2,282 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nightly LOG – NOT/ALFOSC · {{ day }} · NOT_DRP</title>
 <style>
-:root{--paper:#f7f6f0;--panel:#fffef9;--forest:#244d3d;--ink:#29362e;--quiet:#616a61;--line:#dfe2d7;--serif:'Iowan Old Style','Palatino Linotype',Georgia,serif;--bad:#9b301d;--offset:76px}
+:root{
+  --serif:'Iowan Old Style','Palatino Linotype',Georgia,serif;--offset:76px;
+  --paper:#f7f6f0;--panel:#fffef9;--ink:#29362e;--quiet:#576158;
+  --accent:#244d3d;--active-text:#fff;--line:#dfe2d7;--rule:#bcc5b8;
+  --tint:#e9ede4;--hover:#e1e9dd;--bad:#9b301d;--warning:#f9e6db;
+}
+@media screen{
+  :root[data-theme="atlantic"]{
+    --paper:#f2f6fa;--panel:#fff;--ink:#182d42;--quiet:#4c6075;
+    --accent:#145782;--line:#d5e0eb;--rule:#a6bcce;
+    --tint:#e1edf6;--hover:#d9e8f4;--bad:#983922;--warning:#fce9dc;
+  }
+  :root[data-theme="dusk"]{
+    color-scheme:dark;
+    --paper:#171825;--panel:#202234;--ink:#f2f1fb;--quiet:#c1c3da;
+    --accent:#c5bbff;--active-text:#211c3a;--line:#3a3d54;--rule:#565975;
+    --tint:#2b2d46;--hover:#333653;--bad:#ffbd9d;--warning:#492c30;
+  }
+}
+.themes{display:flex;align-items:center;gap:3px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.themes label{position:relative;cursor:pointer;font-size:13px;font-weight:600}
+.themes input{position:absolute;opacity:0;width:1px;height:1px}
+.themes span{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid transparent;border-radius:6px}
+.themes span::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--swatch);box-shadow:0 0 0 1px #80808055}
+.themes label:hover span{background:var(--hover)}
+.themes :checked+span{background:var(--tint);border-color:var(--accent);color:var(--accent)}
+.themes :focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 'Avenir Next',Avenir,'Helvetica Neue',Arial,sans-serif}
-main{max-width:1480px;margin:auto;padding:28px 32px 60px}a,summary{color:var(--forest);text-underline-offset:3px;cursor:pointer}a:hover{color:#497c61}:focus-visible{outline:2px solid var(--forest);outline-offset:3px}
+main{max-width:1480px;margin:auto;padding:28px 32px 60px}a,summary{color:var(--accent);text-underline-offset:3px;cursor:pointer}a:hover{text-decoration-thickness:2px}:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 header,.intro,.bar,figcaption,.flex,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}.brand{font:26px var(--serif);color:var(--forest)}
+header{border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:24px}.brand{font:26px var(--serif);color:var(--accent)}
 .eyebrow,th,.label{text-transform:uppercase;letter-spacing:.1em;font-size:11px;color:var(--quiet)}
-h1,h2,h3{font-family:var(--serif);font-weight:400;color:var(--forest);line-height:1.15}h1{font-size:38px;margin:4px 0 12px}h2{font-size:27px;margin:0 0 16px}h3{font-size:22px;margin:0}
-p{margin:6px 0 12px}.intro p{font-variant-numeric:tabular-nums;text-align:right}.caption,footer,small{font-size:13px;color:var(--quiet)}.warn{color:var(--bad);font-weight:600}.note{border-left:3px solid var(--bad);padding:10px 15px;background:#f7eae2;margin:10px 0}
-.bar{position:sticky;top:0;z-index:5;background:var(--paper);padding:10px 0;border-bottom:1px solid #bcc5b8}
+h1,h2,h3{font-family:var(--serif);font-weight:400;color:var(--accent);line-height:1.15}h1{font-size:38px;margin:4px 0 12px}h2{font-size:27px;margin:0 0 16px}h3{font-size:22px;margin:0}
+p{margin:6px 0 12px}.intro p{font-variant-numeric:tabular-nums;text-align:right}.caption,footer,small{font-size:13px;color:var(--quiet)}.warn{color:var(--bad);font-weight:600}.note{border-left:3px solid var(--bad);padding:10px 15px;background:var(--warning);margin:10px 0}
+.bar{position:sticky;top:0;z-index:5;background:var(--paper);padding:10px 0;border-bottom:1px solid var(--rule)}
 .bar div,nav,.links{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-button,select{font:600 14px 'Avenir Next',Avenir,Arial,sans-serif;color:var(--forest);cursor:pointer;padding:9px 14px;border:1px solid transparent;border-radius:6px;background:transparent}
-select,dialog button{background:var(--panel);border-color:var(--line)}button:hover{background:#e8ece3}button[aria-pressed=true]{background:var(--forest);color:white}
+button,select{font:600 14px 'Avenir Next',Avenir,Arial,sans-serif;color:var(--accent);cursor:pointer;padding:9px 14px;border:1px solid transparent;border-radius:6px;background:transparent}
+select,dialog button{background:var(--panel);border-color:var(--line)}button:hover{background:var(--hover)}button[aria-pressed=true]{background:var(--accent);color:var(--active-text)}
 nav,.links{margin:12px 0;font-size:13px;gap:6px 18px}[id]{scroll-margin-top:var(--offset)}
 section{border-top:1px solid var(--line);padding-top:18px;margin-top:22px}article{margin:20px 0 32px;overflow-wrap:anywhere}
-.source{border-top:2px solid var(--forest);padding:9px 14px;background:#e9ede4;font-size:24px;margin:0 0 12px}
+.source{border-top:2px solid var(--accent);padding:9px 14px;background:var(--tint);font-size:24px;margin:0 0 12px}
 .scroll{overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--panel);margin:8px 0 16px}
-table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}th{text-align:left;background:#eef0e8}th,td{padding:8px 10px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}tbody tr:hover{background:#f0f2e9}
-.badge{display:inline-block;border-radius:20px;padding:3px 10px;background:#e7efe4;color:var(--forest);font-size:12px;font-weight:600}.bad{background:#fae3d8;color:var(--bad)}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}th{text-align:left;background:var(--tint)}th,td{padding:8px 10px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}tbody tr:hover{background:var(--hover)}
+.badge{display:inline-block;border-radius:20px;padding:3px 10px;background:var(--tint);color:var(--accent);font-size:12px;font-weight:600}.bad{background:var(--warning);color:var(--bad)}
 figure{margin:12px 0;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-figcaption{padding:9px 14px;border-bottom:1px solid var(--line);font-size:14px;color:var(--forest);font-weight:600}
+figcaption{padding:9px 14px;border-bottom:1px solid var(--line);font-size:14px;color:var(--accent);font-weight:600}
 figure a{margin-left:12px;font-size:13px}.enlarge{display:block;width:100%;padding:0;border:0;cursor:zoom-in;background:white}img{display:block;max-width:100%;height:auto}.enlarge img{width:100%}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.label{font-size:13px;font-weight:600;margin:18px 0 6px}details{margin:12px 0}summary{font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);padding:12px;font-size:12px}
+.label{font-size:13px;font-weight:600;margin:18px 0 6px}details{margin:8px 0}summary{font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);padding:12px;font-size:12px}
+details>summary{width:fit-content;max-width:100%;overflow-wrap:anywhere}
+details[open]>summary{margin-bottom:8px}
+details>p,details>ul{max-width:85ch;font-size:14px;overflow-wrap:anywhere}
+details>ul{padding-left:22px;overflow-wrap:anywhere}
+details>p{margin-left:18px}
+details>p:last-child{margin-bottom:0}
+details>summary small{font-weight:400}
+.metrics{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap;font-size:14px;font-variant-numeric:tabular-nums}
+.metrics span{white-space:nowrap}
+.metrics a{font-size:13px}
+#exposure-review th small{display:block;font-weight:400;letter-spacing:normal;text-transform:none}
+details .links{overflow-wrap:anywhere}
+.source .warn{font-size:14px}
+figure+details{margin-top:0}
 footer{border-top:1px solid var(--line);padding-top:16px;margin-top:32px}
-dialog{max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--line);border-radius:8px}dialog::backdrop{background:#172c43bb}dialog .flex{position:sticky;top:0;background:white;padding:6px}dialog img{max-height:80vh;cursor:zoom-in}dialog img.full{max-height:none;max-width:none;cursor:zoom-out}
+dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--line);border-radius:8px}dialog::backdrop{background:#172c43bb}dialog .flex{position:sticky;top:0;background:var(--panel);padding:6px}dialog img{max-height:80vh;cursor:zoom-in}dialog img.full{max-height:none;max-width:none;cursor:zoom-out}
 [hidden]{display:none!important}
 @media(max-width:800px){main{padding:18px 12px 36px}.grid{grid-template-columns:1fr}h1{font-size:32px}.intro p{text-align:left}.bar{gap:4px}.bar div{flex-wrap:wrap;width:100%}.bar button{white-space:nowrap;padding:6px 8px;font-size:13px}select{width:100%}.brand{font-size:22px}.source{font-size:21px}}
-@media print{.bar,nav,dialog{display:none!important}figure{break-inside:avoid}main{padding:0}.scroll{overflow:visible}table{white-space:normal}}
+@media print{.themes,.bar,nav,dialog{display:none!important}figure{break-inside:avoid}main{padding:0}.scroll{overflow:visible}table{white-space:normal}}
 </style></head>
-{% macro file(p,label='') -%}<a href="{{link(p)}}" download>{{label or p.name}}</a>{%- endmacro %}
+{% macro file(p,label='') -%}<a href="{{link(p)}}" download{% if label %} title="{{p.name}}"{% endif %}>{{label or p.name}}</a>{%- endmacro %}
 {% macro badge(v) -%}
 {% if v %}<a href="#{{v.id}}" class="badge {{'bad' if v.status!='INSIDE'}}">{{v.status}}{% if v.cross_as is defined %} · {{'%+.2f'|format(v.cross_as)}}″{% endif %}</a>{% else %}—{% endif %}
 {%- endmacro %}
-{% macro plot(stem,title) %}
+{% macro plot(stem,title,caption='') %}
 {% set jpg=stem.with_suffix('.jpg') %}{% set pdf=stem.with_suffix('.pdf') %}
-<figure><figcaption>{{title}}<span><a download="{{jpg.name}}" href="{{link(jpg)}}">JPG</a>
+<figure><figcaption>{{caption or title}}<span><a download="{{jpg.name}}" href="{{link(jpg)}}">JPG</a>
 {% if pdf.is_file() %}<a href="{{link(pdf) if pdf.name.startswith('Extraction') else data(pdf)}}" download="{{pdf.name}}">PDF</a>{% endif %}</span></figcaption>
 <button type="button" class="enlarge" aria-label="Enlarge {{title}}"><img src="{{data(jpg)}}" alt="{{title}}" loading="lazy"></button></figure>
 {% endmacro %}
+{% macro flags(items) -%}
+{% set short = {
+  'Placement OUTSIDE':'Outside slit',
+  'Extended wings / possible host or neighbour':'Extended wings',
+  'Extraction dependent flux':'Extraction mismatch',
+  'Coadd photometry / identity unverified':'Identity unverified',
+  'Coadd photometry / review':'Check photometry',
+  'Arc RMS over 0.30 px':'Arc RMS > 0.30 px',
+  'Sky residual over 10 percent':'Sky residual > 10%',
+  'Sky shift over 3 A':'Sky shift > 3 Å'
+} %}
+{% for flag in items|unique %}{{short.get(flag,flag.split(' (',1)[0])}}{{' · ' if not loop.last}}{% else %}No flags{% endfor %}
+{%- endmacro %}
 <body><main>
-<header><span class="brand">Nightly LOG – NOT/ALFOSC</span><span class="eyebrow">NOT_DRP · {{day}}</span></header>
+<header><span class="brand">Nightly LOG – NOT/ALFOSC</span><div class="themes" role="radiogroup" aria-label="Report theme" hidden>
+{% for name,swatch in [('Forest','#244d3d'),('Atlantic','#145782'),('Dusk','#8872d3')] %}
+<label style="--swatch:{{swatch}}"><input type="radio" name="theme" value="{{name|lower}}"{% if loop.first %} checked{% endif %}><span>{{name}}</span></label>
+{% endfor %}
+</div></header>
+<script>
+{
+ const picker=document.querySelector('.themes'), key='NOT_DRP.theme';
+ const choices=[...picker.querySelectorAll('input')];
+ let saved;
+ try { saved=localStorage.getItem(key); } catch { /* Local files may lack storage. */ }
+ const current=choices.find(choice=>choice.value===saved) || choices[0];
+ current.checked=true;
+ document.documentElement.dataset.theme=current.value;
+ picker.onchange=event=>{
+   document.documentElement.dataset.theme=event.target.value;
+   try { localStorage.setItem(key,event.target.value); } catch { /* Session only. */ }
+ };
+ picker.hidden=false;
+}
+</script>
 <div class="intro"><div><span class="eyebrow">Observing night</span><h1>{{day}}</h1></div>
 <p>{{counts['Science']}} science exposure{{'s' if counts['Science']!=1}} · {{counts['Standard']}} standard{{'s' if counts['Standard']!=1}} · {{extracted}} / {{frames|length}} extracted · {{coadds}} coadd{{'s' if coadds!=1}}<br><span class="caption">Log generated {{stamp}}</span></p></div>
 <div class="bar" hidden><div aria-label="Report views">{% for mode,label in [('all','Reduction Overview'),('acq','Acquisition'),('spec','Spectra'),('extract','Extraction'),('qc','QC'),('files','Downloads')] %}
 <button type="button" data-mode="{{mode}}" aria-pressed="{{'true' if mode=='all' else 'false'}}">{{label}}</button>{% endfor %}</div>
 <select aria-label="Jump to target"><option value="">Jump to target</option>{% for s in sources %}<option value="source-{{loop.index}}">{{s.name}}</option>{% endfor %}</select></div>
 <nav data-group="overview">{% for id,title in [('observations','Observing log'),('targets','Source review'),('issues','Issues'),('calibrations','Calibrations'),('archive','Reduction archive'),('downloads','Download spectra')] %}<a href="#{{id}}">{{title}}</a>{% endfor %}</nav>
-{% for v in outside %}<p class="note"><a class="warn" href="#{{v.id}}">{{v.target}} · Outside the slit</a> &nbsp; {{'%.2f'|format(v.cross_as|abs)}}″ from the centre of a {{v.width_as}}″ slit. Verify source identity before using the spectrum for classification.</p>{% endfor %}
+{% for v in outside %}<p class="note"><a class="warn" href="#{{v.id}}">{{v.target}} · Outside the slit</a> · {{'%.2f'|format(v.cross_as|abs)}}″ offset · {{v.width_as}}″ slit · Verify identity before classification.</p>{% endfor %}
 <section id="observations" data-group="overview"><h2>Observing log</h2>
 <div class="scroll"><table><thead><tr>{% for title in ['Target','Start UTC','Role','Raw frame','Grism / slit','Time (s)','Airmass','Acquisition','Extraction'] %}<th>{{title}}</th>{% endfor %}</tr></thead><tbody>
 {% for name,f in frames.items() %}<tr><td><a href="#frame-{{loop.index}}"><b>{{f.target}}</b></a></td><td>{{f.utc[:19]|replace('T',' ')}}</td><td>{{f.role}}</td><td>{{file(f.raw,name)}}</td>
 <td>{{f.grism|replace('Grism_','')}} / {{f.slit|replace('Slit_','')}}″</td><td>{{f.seconds}}</td><td>{{'%.2f'|format(f.airmass) if f.airmass is number else '—'}}</td><td>{{badge(f.visit) if f.visit or f.role=='Standard' else 'Unavailable'}}</td><td>{{f.state}}</td></tr>{% endfor %}
 </tbody></table></div>
-<p class="caption">{{files|length}} original frames · {{counts['Acquisition']}} acquisitions · {{counts['BIAS']}} biases · {{counts['WAVE,LAMP']}} arcs · {{counts['FLAT,LAMP']}} lamp flats · Telescope observer {{frames.values()|map(attribute='observer')|unique|join(', ')}}</p></section>
-{% if issues %}<section id="issues" data-group="overview qc"><h2>Issues</h2><ul>{% for issue in issues %}<li>{{issue}}</li>{% endfor %}</ul></section>{% else %}<section id="issues" data-group="overview qc"><h2>Issues</h2>No recorded exceptions. Inspect the spectra before use.</section>{% endif %}
+<p class="caption">{{files|length}} frames · {{counts['Acquisition']}} acquisitions · {{counts['BIAS']}} biases · {{counts['WAVE,LAMP']}} arcs · {{counts['FLAT,LAMP']}} flats · Observer {{frames.values()|map(attribute='observer')|unique|join(', ')}}</p></section>
+<section id="issues" data-group="overview qc">
+{% if issues %}<details><summary class="warn">Issues ({{issues|length}})</summary>
+<ul>{% for issue in issues %}<li>{{issue}}</li>{% endfor %}</ul></details>
+{% else %}No issues recorded.{% endif %}</section>
 {% if frames.values()|selectattr('checks','defined')|list %}
 <section id="exposure-review" data-group="overview qc"><h2>Exposure checks</h2>
-<p class="caption">Review flags are advisory. A clean row does not certify target identity or absolute calibration. Sky offsets use observed minus reference in the topocentric vacuum frame. No shift is applied.</p>
-<div class="scroll"><table><thead><tr><th>Frame</th><th>Target</th><th>Arc RMS (px)</th><th>Sky offsets (Å) · 5579 / 6302 / 6366</th><th>Review flags</th></tr></thead><tbody>
+<details><summary>How to read the QC flags</summary>
+<p><b>Sky line residuals.</b> We sample the background away from the traces at atmospheric [O I] 5578.89, 6302.05 and 6365.54 Å in topocentric vacuum. Offsets are measured minus reference. No wavelength shift is applied.</p>
+<p><b>Slit loss.</b> The 5500 Å estimate models a point source at the observed peak. A missed transient has a separate estimate. No flux correction is applied.</p>
+<p><b>Extended wings.</b> Mean signal 12–24 pixels from the trace exceeds 10% of the mean within 8 pixels in at least two bands. Seeing, host light, a neighbour or sky residuals can contribute.</p>
+<p><b>Extraction mismatch.</b> Boxcar and optimal median fluxes differ by more than 20% of the optimal value in at least two bands.</p>
+<p><b>Identity unverified.</b> The coadd has an unconfirmed placement. We withhold its magnitude difference from ZTF. A clean row alone cannot confirm identity or absolute calibration.</p>
+</details>
+<div class="scroll"><table><thead><tr><th>Frame</th><th>Target</th><th>Arc RMS (px)</th><th>[O I] offsets (Å)<small>5578.89 / 6302.05 / 6365.54</small></th><th>Slit loss · 5500 Å<small>PSF at observed peak</small></th><th>Review flags</th></tr></thead><tbody>
 {% for f in frames.values() if f.checks is defined %}{% set c=f.checks %}
 <tr><td><a href="#review-{{f.index}}">{{f.raw.name}}</a></td><td>{{f.target}}</td>
 <td>{{'%.3f'|format(c.arc.rms_px) if c.arc is defined else '—'}}</td>
 <td>{% if c.sky is defined %}{% for line in c.sky.lines %}{{'%+.2f'|format(line.measurement.offset_A) if line.measurement else '—'}}{{' / ' if not loop.last}}{% endfor %}{% else %}—{% endif %}</td>
-<td style="white-space:normal" class="{{'warn' if c.flags}}">{{c.flags|unique|join(' · ') or 'No flags'}}</td></tr>
+<td>{{'%.1f%%'|format(100*c.slit_loss.loss_at_A[5500]) if c.slit_loss is defined else '—'}}</td>
+<td style="white-space:normal" class="{{'warn' if c.flags}}">{{flags(c.flags)}}</td></tr>
 {% endfor %}</tbody></table></div></section>{% endif %}
 <section id="targets"><h2>Source review</h2>
-{% if collage %}<details data-group="acq" class="collage"><summary>Nightly slit placement · {{day}}</summary>{{plot(collage,'Acquisition and slit placement · '+day)}}</details>{% endif %}
-{% if images %}<details data-group="extract"><summary>Nightly 2D spectra · {{day}}</summary>{{plot(images,'Extraction · '+day)}}</details>
-<p class="caption" data-group="extract">Left panels show the processed detector image with available trace centres in blue. Right panels show the same image after subtraction of the saved PypeIt sky model. Each panel uses an independent asinh stretch.</p>{% endif %}
-{% if qc %}<details data-group="qc extract"><summary>Nightly spatial profiles and response · {{day}}</summary>{{plot(qc,'Spatial profiles and response · '+day)}}</details>
-<p class="caption" data-group="qc extract">Each band shows the mean signal and sky model over the same good detector pixels. Zooms show their difference around each trace. Red shading follows the geometric boxcar aperture, where available. It does not show optimal extraction weights or identify the transient.</p>{% endif %}
-{% for kind,stem in collages.items() %}<details data-group="qc"><summary>Nightly {{kind|lower}} checks · {{day}}</summary>{{plot(stem,kind+' checks · '+day)}}</details>{% endfor %}
-{% if daily %}<details data-group="spec"><summary>Nightly spectra · {{day}}</summary>{{plot(daily,'Spectra · '+day)}}</details>{% endif %}
-<p class="caption" data-group="acq">Dashed lines mark the slit edges. The signed offset increases with detector row. Placement describes acquisition time only.</p>
-{% for s in sources %}<article id="source-{{loop.index}}" class="source"><h3>{{s.name}}{% if s.alias %} / {{s.alias}}{% endif %}</h3></article>
+{% if collage %}<details data-group="acq" class="collage"><summary>Nightly slit placement</summary>
+{{plot(collage,'Acquisition and slit placement · '+day)}}
+<p>Dashed lines mark the slit edges at acquisition. Positive offsets follow increasing detector row.</p></details>{% endif %}
+{% if images %}<details data-group="extract"><summary>Nightly 2D spectra</summary>
+{{plot(images,'Extraction · '+day)}}
+<p>Left panels show the processed image with trace centres in blue. Right panels show the sky-subtracted image. Each uses an independent asinh stretch.</p></details>{% endif %}
+{% if qc %}<details data-group="qc extract"><summary>Nightly spatial profiles and response</summary>
+{{plot(qc,'Spatial profiles and response · '+day)}}
+<p>Signal and sky use the same good pixels. Zooms show their difference. Red shading marks the boxcar aperture. Optimal weights and source identity cannot be inferred from it.</p></details>{% endif %}
+{% for kind,stem in collages.items() %}{% set topic={'Sky':'Sky line residuals','SlitLoss':'Slit losses at observed peak'}.get(kind,kind+' checks') %}<details data-group="qc"><summary>{{topic}}</summary>{{plot(stem,topic+' · '+day)}}</details>{% endfor %}
+{% if daily %}<details data-group="spec"><summary>Nightly spectra</summary>{{plot(daily,'Spectra · '+day)}}</details>{% endif %}
+
+{% for s in sources %}<article id="source-{{loop.index}}" class="source"><h3>{{s.name}}{% if s.alias %} / {{s.alias}}{% endif %}</h3>
+{% if s.warn %}<span class="warn">Identity unverified · Check slit placement.</span>{% endif %}</article>
 <div class="review" data-target="source-{{loop.index}}">
 {% for v in s.visits %}<div id="{{v.id}}" data-group="acq">
-<div class="flex"><div class="label">Acquisition · <span style="text-transform:none">{{v.science}}</span></div>{{badge(v)}}</div>
+<div class="flex"><div class="label">Acquisition{% if v.n_ztf|default(0) and v.n_inside is defined %} · {{v.n_inside}}/{{v.n_ztf}} ZTF positions inside{% endif %}</div>{{badge(v)}}</div>
 {% if v.figure %}{{plot(v.figure,s.name+' / Acquisition')}}{% endif %}
-<p>{% if v.gaia_n is defined %}Gaia DR3 · {{v.gaia_n}} matches · radial RMS {{'%.3f'|format(v.gaia_radial_rms_as)}}″ · {{v.position_source}}{% if v.n_ztf %} · {{v.n_inside}} of {{v.n_ztf}} ZTF positions inside{% endif %}{% endif %}</p>
-{% if v.warnings %}<p class="warn">{{v.warnings}}</p>{% endif %}
-{% if v.files %}<details><summary>Registered FITS and DS9 regions</summary><div class="links">{% for p in v.files %}{{file(p)}}{% endfor %}</div></details>{% endif %}</div>
+<details><summary>Astrometry and files{% if v.warnings %} <span class="warn">· Check acquisition</span>{% endif %}</summary>
+<p>Science frames · {{v.science}}</p>
+{% if v.gaia_n is defined %}<p>Gaia DR3 · {{v.gaia_n}} matches · radial RMS {{'%.3f'|format(v.gaia_radial_rms_as)}}″ · {{v.position_source}} cross</p>
+{% if v.n_ztf and v.median_ra_deg is defined and v.median_dec_deg is defined %}<p>{{v.centroid_source|default('ZTF')}} median · RA {{'%.7f'|format(v.median_ra_deg)}}° · Dec {{'%+.7f'|format(v.median_dec_deg)}}°</p>{% endif %}{% endif %}
+{% if v.files %}<div class="links">{% for p in v.files %}{{file(p)}}{% endfor %}</div>{% endif %}
+{% if v.warnings %}<p class="warn">{{v.warnings}}</p>{% endif %}</details></div>
 {% else %}{% if s.frames[0].role=='Science' %}<p data-group="acq">Acquisition evidence unavailable.</p>{% endif %}{% endfor %}
-{% for panel in s.panels %}<div data-group="spec"><div class="label">Spectrum · <span style="text-transform:none">{{panel.path.name}}</span></div>
-{% if s.warn %}<p class="warn">Review acquisition before assigning this spectrum to {{s.name}}.</p>{% endif %}
+{% for panel in s.panels %}<div data-group="spec">
 {% if panel.figure is defined %}{{plot(panel.figure,panel.title)}}{% endif %}
-<p class="caption">4000–9000 Å inspection window · valid pixels without smoothing · full range in FITS</p>
-<div class="links">{{file(panel.path,'Spectrum FITS')}}{% for name,trace in panel.members %}<span>{{name}} · {{trace}}</span>{% endfor %}</div></div>{% endfor %}
+<div class="links">{{file(panel.path,'Spectrum FITS')}}</div>
+<details><summary>Exposure and trace IDs</summary>
+<p>{{panel.path.name}}</p>
+{% for name,trace in panel.members %}<p>{{name}} · {{trace}}</p>{% endfor %}
+<p>Unsmoothed valid pixels from 4000–9000 Å. The FITS file retains the full range.</p></details></div>{% endfor %}
 {% for panel in s.panels %}
 {% if panel.comparison is defined and panel.comparison %}<div data-group="spec qc">
-{{plot(panel.comparison,panel.path.name+' / Individual exposures and coadd')}}
-<p class="caption">Native wavelength grids and masks. No smoothing or flux rescaling. The coadd can include PypeIt rejection and weighting.</p></div>{% endif %}
+{{plot(panel.comparison,s.name+' / Exposures and coadd')}}
+<details><summary>Coadd inputs</summary><p>{{panel.path.name}}</p>
+<p>Each spectrum retains its native grid, mask and flux scale. PypeIt may weight exposures and reject pixels during coaddition.</p></details></div>{% endif %}
 {% if panel.photo is defined %}{% set ph=panel.photo %}<div data-group="qc spec">
-<h3>ZTF photometry · {{panel.path.name}}</h3>
-<p class="{{'warn' if ph.flags}}">{{ph.status|replace('_',' ')}} · MJD {{'%.5f'|format(ph.mid_mjd)}} UTC · {{ph.flags|join(', ')}}</p>
+<div class="flex"><h3>ZTF photometry</h3>
+<span class="{{'warn' if ph.flags}}">{{ph.status|replace('_',' ')|capitalize}}{% for flag in ph.flags if flag!=ph.status %} · {{flag|replace('_',' ')}}{% endfor %}</span></div>
 {% if panel.photo_plot %}{{plot(panel.photo_plot,s.name+' / ZTF and synthetic AB magnitudes')}}{% endif %}
 <div class="scroll"><table><thead><tr><th>Band</th><th>Synthetic AB</th><th>ZTF AB at spectrum</th><th>Difference (mag)</th><th>Sampling</th></tr></thead><tbody>
 {% for band,b in ph.bands.items() %}<tr><td>{{band}}</td><td>{{'%.3f ± %.3f'|format(b.synthetic_ab,b.diag_err_mag) if b.synthetic_ab is defined else '—'}}</td>
 <td>{{'%.3f ± %.3f'|format(b.photometry.ab,b.photometry.err_mag) if b.photometry.ab is defined else '—'}}</td>
 <td>{{'%+.3f'|format(b.delta_mag) if b.delta_mag is defined else '—'}}</td>
-<td>{{(b.flags+b.photometry.flags)|join(', ') or 'Bracketed'}}</td></tr>{% endfor %}</tbody></table></div>
-<p class="caption">Exposure-weighted midpoint. Synthetic errors use diagonal spectral variance only. ZTF estimates interpolate bracketing nightly fluxes. Host light and slit losses can affect the comparison. No scale correction. Fritz snapshot {{ph.fetched or 'unavailable'}}.</p></div>{% endif %}
+<td>{{(b.flags+b.photometry.flags)|join(', ')|replace('_',' ') or 'Bracketed'}}</td></tr>{% endfor %}</tbody></table></div>
+<details><summary>Photometry and timing <small>· MJD {{'%.5f'|format(ph.mid_mjd)}} UTC</small></summary>
+<p>{{panel.path.name}} · {{ph.provider}} snapshot {{ph.fetched or 'unavailable'}}</p>
+<p>ZTF fluxes are interpolated between nights bracketing the exposure-weighted midpoint. Synthetic errors use only diagonal spectral variance. Host light and slit losses can affect the comparison. No rescaling is applied.</p></details></div>{% endif %}
 {% endfor %}
 <div data-group="extract"><div class="label">Extraction</div>
 {% for f in s.frames %}<div id="frame-{{f.index}}"><p><b>{{f.raw.name}}</b> · {{f.state}} {% if f.version %}· PypeIt {{f.version}}{% endif %}
 {% if f.spec %} · {{file(f.spec,'1D FITS')}}{% endif %}{% if f.image %} · {{file(f.image,'2D FITS')}}{% endif %}</p>
-{% if f.pair is defined %}{{plot(f.pair, f.target+' / '+f.raw.name+' / 2D extraction')}}{% endif %}
+{% if f.pair is defined %}{{plot(f.pair, f.target+' / '+f.raw.name+' / 2D extraction','2D extraction')}}{% endif %}
 {% if f.traces %}<div class="scroll"><table><thead><tr><th>Trace</th><th>Spatial pixel</th><th>S/N</th><th>FWHM (px)</th><th>Wave RMS (px)</th><th>Used by</th></tr></thead><tbody>
 {% for name,t in f.traces.items() %}<tr><td>{{name}}</td>{% for value in [t.pos,t.sn,t.fwhm,t.rms] %}<td>{{'%.3f'|format(value) if value is number else '—'}}</td>{% endfor %}<td>{{t.used|join(', ') or '—'}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</div>{% endfor %}</div>
 {% for f in s.frames if f.checks is defined %}<div data-group="qc" id="review-{{f.index}}">
 <div class="label">{{f.raw.name}} · Quality checks</div>
-{% if f.checks.flags %}<p class="warn">{{f.checks.flags|unique|join(' · ')}}</p>{% endif %}
+{% if f.checks.flags %}
+{% if ' (' in f.checks.flags|join(' ') %}<details><summary class="warn">{{flags(f.checks.flags)}}</summary>
+<ul>{% for error in f.checks.flags if ' (' in error %}<li>{{error}}</li>{% endfor %}</ul></details>
+{% else %}<p class="warn">{{flags(f.checks.flags)}}</p>{% endif %}
+{% endif %}
+{% if f.checks.slit_loss is defined %}{% set sl=f.checks.slit_loss %}
+{% if f.loss_plot %}{{plot(f.loss_plot,f.raw.name+' / Slit losses at observed peak','Slit losses at observed peak')}}{% endif %}
+<div class="metrics"><b>PSF loss</b>
+{% for w,lost in sl.loss_at_A.items() %}<span>{{w}} Å · {{'%.1f%%'|format(100*lost)}}</span>{% endfor %}
+<a download="{{f.raw.stem}}_slit_loss.csv" href="data:text/csv;charset=utf-8,{{f.loss_csv|urlencode}}">Transmission CSV</a></div>
+{% if not sl.trace %}<p class="warn">Acquisition only · Trace unconfirmed</p>{% endif %}
+<details><summary>Slit geometry and model <small>· {{'%+.2f'|format(sl.offset_as)}}″ offset · {{'%.2f'|format(sl.seeing_as)}}″ seeing</small></summary>
+<p><b>Observed peak</b> · {{sl.slit}}{% if sl.trace %} · {{sl.trace}}{% endif %} · pointing estimate {{'%+.2f'|format(sl.core.pointing_offset_as)}}″</p>
+<p><b>Open image</b> · {{sl.open}} · {{sl.stars|length}} stars · median FWHM {{'%.2f'|format(sl.seeing_as)}}″ · MAD {{'%.2f'|format(sl.mad_as)}}″ · Moffat β {{'%.2f'|format(sl.beta)}}</p>
+<p><b>Geometry</b> · {{'%.3f'|format(sl.width_as)}}″ slit · airmass {{'%.3f'|format(sl.airmass_mid)}} · slit PA {{'%.1f'|format(sl.slit_pa_deg%180)}}° · parallactic angle {{'%.1f'|format(sl.parallactic_mid_deg%180)}}° · ADC out</p>
+<p>We integrate a circular Moffat profile over the slit at five times during the exposure. Dashed blue assumes perfect centring. Red includes the measured offset and differential atmospheric refraction relative to {{'%.0f'|format(sl.reference_A)}} Å.</p>
+<p>Seeing scales as airmass<sup>0.6</sup> and wavelength<sup>−0.2</sup>. Assumed atmosphere · {{sl.pressure_hpa|int}} hPa · {{sl.temperature_c|int}} °C · {{(100*sl.humidity)|int}}% RH.</p>
+<p>The model excludes guiding drift, finite extraction, host light and standard-star losses. No flux correction is applied.</p></details>
+<details><summary>Broadband aperture losses</summary>
+<div class="metrics">{% for radius,lost in sl.core.aperture_loss.items() %}<span>{{'%.1f'|format(radius)}}″ radius · {{'%.1f%%'|format(100*lost)}}</span>{% endfor %}</div>
+<p>Each fraction is the light blocked by the measured slit within a circular aperture on the sky-subtracted open image. Extended emission and neighbours contribute.</p></details>
+{% if sl.status=='OUTSIDE' %}<details><summary>Missed target · placement only</summary>
+<p>Requested position {{'%+.2f'|format(sl.requested_offset_as)}}″ · {{'%.1f%%'|format(100*sl.requested_loss_5500)}} model loss at 5500 Å. This estimate applies only to the missed transient. The extracted source remains unidentified.</p></details>{% endif %}
+{% elif f.checks.slit_loss_error is defined %}<details><summary class="warn">Slit loss unavailable</summary><p>{{f.checks.slit_loss_error}}</p></details>{% endif %}
 {% if f.arc_plot is defined and f.arc_plot %}{% set arc=f.checks.arc %}
-<details><summary>{{arc.dataset}} · Arc identifications and residuals · {{'%.3f'|format(arc.rms_A)}} Å RMS</summary>
+<details><summary>Arc residuals <small>· {{'%.3f'|format(arc.rms_A)}} Å RMS</small></summary>
 {{plot(f.arc_plot,arc.dataset+' / '+arc.file)}}
 <p class="caption">Saved lamp identifications. Residuals are the fitted vacuum solution at each centroid minus the assigned wavelength. Rejected lines are excluded from the RMS.</p>
 <div class="scroll"><table><thead><tr><th>Ion</th><th>Pixel</th><th>Vacuum ID (Å)</th><th>Residual (Å)</th><th>Fit</th></tr></thead><tbody>
 {% for l in arc.lines %}<tr><td>{{l.ion}}</td><td>{{'%.2f'|format(l.pixel)}}</td><td>{{'%.3f'|format(l.vacuum)}}</td><td>{{'%+.3f'|format(l.residual)}}</td><td>{{'Used' if l.used else 'Rejected'}}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
-{% if f.sky_plot is defined and f.sky_plot %}{{plot(f.sky_plot,f.raw.name+' / Sky residuals and flexure')}}
-<p class="caption">Peak absolute residual relative to fitted line amplitude · {% for line in f.checks.sky.lines %}{{'%.1f'|format(line.vacuum_A)}} Å {{'%.1f%%'|format(100*line.measurement.residual_fraction) if line.measurement else 'unresolved'}}{{' · ' if not loop.last}}{% endfor %}. Fit errors are formal. The third line is a cross-check.</p>{% endif %}
-{% for trace,stem in f.alternatives %}{{plot(stem,f.raw.name+' / '+trace+' / Extraction comparison')}}{% endfor %}
-{% for trial in f.checks.trials|default([]) %}<p class="caption">{{trial.file}} · Experimental point-source fit · {{trial.trace}} · supplied stellar FWHM {{'%.2f'|format(trial.seeing_px)}} pixels · median reduced χ² {{'%.2f'|format(trial.chi2red)}}. For review only.</p>{% endfor %}
-{% for e in f.checks.extractions %}<p class="caption">{{e.trace}} · Blue / middle / red bands · Boxcar to optimal median ratio {% for v in e.box_over_optimal %}{{'%.2f'|format(v) if v is number else '—'}}{{' / ' if not loop.last}}{% endfor %} · Mean wing to core ratio {% for v in e.wing_over_core %}{{'%.2f'|format(v) if v is number else '—'}}{{' / ' if not loop.last}}{% endfor %}. Extended wings can reflect seeing, neighbours or host light.</p>{% endfor %}
+{% if f.sky_plot is defined and f.sky_plot %}{{plot(f.sky_plot,f.raw.name+' / Sky line residuals · [O I]','Sky line residuals · [O I]')}}
+<details><summary>Peak residuals <small>· {% for line in f.checks.sky.lines %}{{'%.2f'|format(line.vacuum_A)}} Å {{'%.1f%%'|format(100*line.measurement.residual_fraction) if line.measurement else 'unresolved'}}{{' · ' if not loop.last}}{% endfor %}</small></summary>
+<p>Upper panels show the median background away from the traces before and after sky subtraction. Lower panels enlarge the residuals. Dashed lines mark vacuum wavelengths.</p>
+<p>Percentages give the peak absolute residual relative to the fitted line amplitude. Errors are formal. The third line is a cross-check.</p></details>{% endif %}
+{% for trace,stem in f.alternatives %}{{plot(stem,f.raw.name+' / '+trace+' / Extraction comparison',trace+' / Extraction comparison')}}{% endfor %}
+{% for trial in f.checks.trials|default([]) %}<details><summary>Experimental extraction <small>· reduced χ² {{'%.2f'|format(trial.chi2red)}}</small></summary>
+<p>{{trial.file}} · {{trial.trace}} · supplied stellar FWHM {{'%.2f'|format(trial.seeing_px)}} px · median reduced χ² {{'%.2f'|format(trial.chi2red)}}. For review only.</p></details>{% endfor %}
+{% if f.checks.extractions %}<details><summary>Extraction ratios</summary>
+<div class="scroll"><table><thead><tr><th>Trace</th><th>Boxcar / optimal</th><th>Wing / core</th></tr></thead><tbody>
+{% for e in f.checks.extractions %}<tr><td>{{e.trace}}</td>{% for ratios in [e.box_over_optimal,e.wing_over_core] %}<td>{% for v in ratios %}{{'%.2f'|format(v) if v is number else '—'}}{{' / ' if not loop.last}}{% endfor %}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div><p>Blue / middle / red bands · Boxcar and optimal use median fluxes. Wings and core use mean signals.</p></details>{% endif %}
 </div>{% endfor %}
 {% for f in s.frames if f.profile %}<div data-group="qc extract">
-{% if s.warn %}<p class="warn">Check slit placement before assigning this trace to {{s.name}}.</p>{% endif %}
 {{plot(f.profile,f.target+' / '+f.raw.name+' / Spatial profile')}}</div>{% endfor %}
 </div>{% endfor %}</section>
 <section id="calibrations" data-group="overview qc"><h2>Calibrations</h2>
 <p>Standards · {% for f in frames.values() if f.role=='Standard' %}{{f.target}} ({{f.raw.name}}) {% else %}None recorded{% endfor %}</p>
-{% for r in responses %}<p>{{r.target}} · {{file(r.path,'Response FITS')}} · {{r.path.name}}</p>
-{% if r.figure is defined %}{{plot(r.figure,r.target+' / Instrument response and calibrated standard')}}
-<p class="caption">Measured zeropoints, saved response, throughput and calibrated standard over 4000–9000 Å. A matching standard does not establish which response was used for each science exposure.</p>{% endif %}
+{% for r in responses %}<p>{{r.target}} · {{file(r.path,'Response FITS')}}</p>
+{% if r.figure is defined %}{{plot(r.figure,r.target+' / Instrument response and calibrated standard')}}{% endif %}
+<details><summary>Response details</summary><p>{{r.path.name}}</p>
+{% if r.figure is defined %}<p>Zeropoints, response, throughput and calibrated standard span 4000–9000 Å. Check the science FITS history for the response used.</p>{% endif %}</details>
 {% else %}<p>No matching response available.</p>{% endfor %}
-{% for f in frames.values() if f.history %}<details><summary>{{f.target}} · {{f.raw.name}} · FITS history</summary><pre>{{f.history|join('\n')}}</pre></details>{% endfor %}
+{% set histories=frames.values()|selectattr('history')|list %}
+{% if histories %}<details><summary>FITS history ({{histories|length}})</summary>
+{% for f in histories %}<details><summary>{{f.target}} · {{f.raw.name}}</summary><pre>{{f.history|join('\n')}}</pre></details>{% endfor %}
+</details>{% endif %}
 </section>
 <section id="archive" data-group="overview qc"><h2>Reduction archive</h2>
-{% if events %}<div class="scroll"><table><thead><tr><th>UTC</th><th>Step</th><th>Outcome</th><th>Inputs</th><th>Options</th></tr></thead>
-<tbody>{% for e in events|reverse %}<tr><td>{{e.utc}}</td><td>{{e.stage}}</td><td class="{{'warn' if e.error}}">{{e.error or 'Completed'}}</td><td>{{e.inputs}}</td><td>{{e.options}}</td></tr>{% endfor %}</tbody></table></div>
-{% else %}<p>Reconstructed from saved products. No NOT_DRP command history recorded.</p>{% endif %}
-{% if run %}<div class="links"><b>{{run.name}}</b>{% for name in ['measurements.csv','report.json'] %}{% if run.joinpath(name).is_file() %}{{file(run.joinpath(name))}}{% endif %}{% endfor %}</div>{% endif %}
+{% if events %}<details><summary>Command history ({{events|length}}){% set failures=events|selectattr('error')|list %}{% if failures %} <span class="warn">· {{failures|length}} failed</span>{% endif %}</summary><div class="scroll"><table><thead><tr><th>UTC</th><th>Step</th><th>Outcome</th><th>Inputs</th><th>Options</th></tr></thead>
+<tbody>{% for e in events|reverse %}<tr><td>{{e.utc}}</td><td>{{e.stage}}</td><td class="{{'warn' if e.error}}">{{e.error or 'Completed'}}</td><td>{{e.inputs}}</td><td>{{e.options}}</td></tr>{% endfor %}</tbody></table></div></details>
+{% else %}<p>No command history recorded.</p>{% endif %}
+{% if run %}<div class="links"><b title="{{run.name}}">Acquisition</b>{% for name in ['measurements.csv','report.json'] %}{% if run.joinpath(name).is_file() %}{{file(run.joinpath(name))}}{% endif %}{% endfor %}</div>{% endif %}
 <details><summary>Dataset files and logs ({{archive|length}})</summary><div class="links">{% for p in archive %}{{file(p)}}{% endfor %}</div></details>
 <details><summary>Raw inventory ({{files|length}})</summary><div class="scroll"><table><thead><tr><th>Raw</th><th>Start UTC</th><th>Type</th><th>Object</th></tr></thead><tbody>
 {% for f in files %}<tr><td>{{file(f.path)}}</td><td>{{f.utc}}</td><td>{{f.kind}}</td><td>{{f.name}}</td></tr>{% endfor %}</tbody></table></div></details></section>
 <section id="downloads" data-group="overview files"><h2>Download spectra</h2>
 {% for s in sources if s.panels %}<h3>{{s.name}}</h3>
-{% if s.warn %}<p class="warn">Acquisition needs review. Verify source identity before sharing.</p>{% endif %}
-{% for p in s.panels %}<div class="links">{{file(p.path)}}{% for a in p.exports %}{{file(a)}}{% endfor %}</div>{% endfor %}
+{% if s.warn %}<p class="warn">Verify source identity before sharing.</p>{% endif %}
+{% for p in s.panels %}<div class="links">{{file(p.path)}}{% for a in p.exports %}{{file(a,'ASCII ≥ '+a.stem.split('_')[-1]+' Å')}}{% endfor %}</div>{% endfor %}
 {% else %}<p>No verified science spectrum available.</p>{% endfor %}</section>
 <footer>NOT_DRP · {{day}}<a href="#observations">Back to observing log ↑</a></footer>
 </main>
