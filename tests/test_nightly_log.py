@@ -157,7 +157,15 @@ class NightlyLog(unittest.TestCase):
         html = log.build(self.day, self.root).read_text()
         self.assertIn('role="radiogroup" aria-label="Report theme"', html)
         choices = re.findall(r'<input type="radio" name="theme" value="(\w+)"( checked)?>', html)
-        self.assertEqual(choices, [("forest", " checked"), ("atlantic", ""), ("dusk", "")])
+        self.assertEqual(choices, [
+            ("forest", " checked"), ("eclipse", ""), ("ember", ""),
+            ("pearl", ""), ("linen", ""), ("jade", ""),
+        ])
+        for theme, _ in choices[1:]:
+            self.assertIn(f':root[data-theme="{theme}"]', html)
+        self.assertIn('role="radiogroup" aria-label="Header halo"', html)
+        halos = re.findall(r'<input type="radio" name="halo" value="(\w+)"( checked)?>', html)
+        self.assertEqual(halos, [("off", " checked"), ("soft", ""), ("ring", "")])
         self.assertIn('data-mode="all" aria-pressed="true"', html)
         self.assertIn('<select aria-label="Jump to target">', html)
 

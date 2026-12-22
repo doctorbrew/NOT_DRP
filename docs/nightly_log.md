@@ -7,10 +7,16 @@ and jump to a target, or click a placement flag. Click a figure to enlarge
 it and click again for native resolution. The nightly collages expand above
 the individual targets.
 
-The header offers **Forest** (default), **Atlantic** and **Dusk**.
-The browser remembers your choice when it allows local storage for the
-report. Switching themes preserves the selected view and expanded sections.
-Printed pages use the light palette. Figures and downloads keep their
+The log opens in **Forest** (green on ivory) by default. The other light
+themes are **Pearl** (charcoal on white), **Linen** (brown on cream) and
+**Jade** (teal on mint). For a dark background, choose **Eclipse** (pearl
+on charcoal) or **Ember** (amber on dark brown).
+
+Choose **Off**, **Soft** or **Ring** for the header halo. Forest starts
+with the halo off. The other themes start with a ring. When local storage
+is available, the browser remembers the theme and each theme’s halo setting.
+Switching themes preserves the selected view and expanded sections.
+Printed pages use Forest without a halo. Figures and downloads keep their
 original colours.
 
 ## Opening the browser

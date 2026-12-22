@@ -84,10 +84,11 @@ checks** to see its diagnostics. Expand the arrows for methods and file details.
 | Reduction archive | Find command outcomes, acquisition measurements, dataset files and the raw inventory. |
 | Downloads | Retrieve FITS spectra and ASCII exports by blue wavelength cutoff. Check identity warnings before sharing. |
 
-Choose **Forest** (green and ivory, default), **Atlantic** (blue and white)
-or **Dusk** (lavender on charcoal) in the header. Themes leave figure colours
-unchanged. Figures are available as PDFs and 300 dpi JPGs, individually
-and in nightly collages. See [QC thresholds](docs/nightly_log.md#exposure-and-coadd-checks)
+The header offers four light themes (**Forest** by default, **Pearl**,
+**Linen** and **Jade**) and two dark themes (**Eclipse** and **Ember**).
+The optional halo appears only in the header. Figures keep their original
+colours and are available as PDFs and 300 dpi JPGs, individually and in
+nightly collages. See [QC thresholds](docs/nightly_log.md#exposure-and-coadd-checks)
 and [optional host extraction](docs/host_photometry.md).
 
 On a local desktop, successful dataset preparation opens the
