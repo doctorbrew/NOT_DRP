@@ -78,6 +78,7 @@ checks** to see its diagnostics. Expand the arrows for methods and file details.
 | Source review | Open a nightly collage or jump to a target for its individual figures. |
 | Acquisition | Compare the survey, open and through-slit images. Check the Fink median and catalogue position against the slit edges. |
 | Spectra | Compare each exposure with the coadd and check synthetic g and r magnitudes against public ZTF photometry. |
+| Telluric | Inspect the [atmospheric correction](docs/nightly_log.md#telluric-correction), transmission and O₂ and H₂O residuals per coadd. |
 | Extraction | Inspect the 2D spectrum before and after sky subtraction. Check trace positions, S/N, widths and coadd membership. |
 | QC | Inspect sky line residuals, boxcar versus optimal fluxes and [slit losses](docs/nightly_log.md#slit-losses-at-the-observed-peak). The model uses the observed peak and leaves the spectrum unchanged. |
 | Calibrations | Review the standard, zeropoints, response curve and throughput. Check FITS history for the response used. |
@@ -318,17 +319,33 @@ Compare a flux-calibrated coadd with independent ZTF photometry using the [photo
 
 ## Telluric correction
 
-After flux calibration and coaddition, use the PCA configuration with PypeIt 3.0:
+After each flux-calibrated ALFOSC coadd, `combine_spectra.py` runs PypeIt 3
+with [the PCA configuration](telluric_ALFOSC.par). The first fit may download
+the model. Use `--no-telluric` to skip this step. If a fit fails, the original
+coadd remains usable. The original is the default for ASCII and photometry.
+
+To fit an existing coadd and rebuild its log without repeating the reduction,
+run this command from the reduction root.
 
 ```bash
-pypeit_tellfit combined.fits -t telluric_ALFOSC.par
+python scripts/telluric_correction.py ZTF26acmksep_combine.fits --day 2026-12-19
 ```
 
-The configuration fits a polynomial continuum over 6000–9000 Å. Its
-`resln_guess` is unset, so PypeIt estimates the initial resolving power from
-sampling. A measured value must be dimensionless `wavelength / FWHM`, with both
-quantities in the same units. The first run may download the named telluric model.
-Parameter parsing is tested; the tuning still needs inspection on your spectra.
+The fit stops when rejection stabilizes or after 12 cycles. Use `--maxiter`
+to change the limit for a single refit.
+Open **Telluric** to compare the original and corrected spectra. The correction
+applies only at 6000–9000 Å. Each fit saves the model, corrected FITS, settings
+and log in its own directory under `telluric/<coadd filename>/`. After reviewing
+the [checks and limitations](docs/nightly_log.md#telluric-correction), request
+separate corrected ASCII files with
+
+```bash
+python scripts/convert_spec1d.py ZTF26acmksep_combine.fits \
+  datasets/2026-12-19-ZTF26acmksep.sky.pypeit --telluric --no-plot
+```
+
+The export requires a current fit that passes the checks and confirmed
+in-slit placement for every contributing exposure.
 
 ## Converting to ASCII
 
@@ -340,7 +357,7 @@ The routine has two optional arguments `--obs-name` and `--red-name` to specify 
 
 For extractions, keep the companion catalogue and select a name or zero-based
 index with `--objid` if ambiguous. For a coadd, keep the original spec1d files
-in the configured science directory. A telluric correction that lost its
+in the configured science directory. A legacy external telluric correction that lost its
 history requires `--coadd-parent combined.fits`. Only documented ALFOSC
 single-frame extractions and recognizable OneSpec histories are supported.
 The first exposure sets EXPTIME. INTTIME sums contributing exposures.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fit a separate PCA telluric correction after ALFOSC coaddition. Show the
+  6000–9000 Å fit and band checks in the nightly log. Require a verified
+  fit and confirmed slit placement for opt-in corrected ASCII exports.
+
 - Stage nightly archive imports and write cropped FITS images separately.
   Match lamps to each exposure and report rejected targets independently.
 - Validate sensitivity fits before publication using shared extraction

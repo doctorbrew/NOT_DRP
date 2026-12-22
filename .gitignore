@@ -34,3 +34,4 @@ __pycache__/
 /coadd1d.par
 /*.coadd1d.par
 /telluric.par
+/telluric/

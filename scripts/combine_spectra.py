@@ -2,7 +2,6 @@
 import subprocess
 import click
 from pathlib import Path
-from trace_selection import select_trace
 import os
 import astropy.table as table
 from importlib.metadata import PackageNotFoundError, version
@@ -12,18 +11,24 @@ import tempfile
 
 if __package__:
     from .nightly_hook import logged
+    from .trace_selection import select_trace
+    from . import telluric_correction
 else:
     from nightly_hook import logged
+    from trace_selection import select_trace
+    import telluric_correction
 
 
 @click.command()
 @click.option('-o', '--output', required = True)
 @click.option(      '--objid', default=None)
 @click.option('--overwrite', is_flag=True, help="Overwrite an existing coadd")
+@click.option('--telluric/--no-telluric', default=True, show_default=True,
+              help='Fit a separate PCA telluric correction after coaddition.')
 @click.argument('spectra', nargs=-1)
 
 @logged('Coaddition', 'spectra')
-def main(spectra, output, objid, overwrite):
+def main(spectra, output, objid, overwrite, telluric):
     if not spectra:
         raise click.UsageError('Provide at least one input spectrum.')
     if len(spectra) == 1:
@@ -63,6 +68,17 @@ def main(spectra, output, objid, overwrite):
             f.write('coadd1d end\n')
         subprocess.run(['pypeit_coadd_1dspec', config,
                         '--par_outfile', os.path.abspath(output) + '.coadd1d.par'], check=True)
+    if telluric:
+        click.echo(f"Fitting tellurics for {output}")
+        try:
+            result = telluric_correction.fit(output)
+        except Exception as exc:
+            # A missing grid or failed fit must not invalidate the original coadd.
+            click.echo(f"Telluric correction unavailable for {output}: {exc}", err=True)
+        else:
+            click.echo(f"Telluric fit  {telluric_correction.folder(Path(output)) / result['run']}")
+            if result["qc"]["flags"]:
+                click.echo("Telluric review  " + ", ".join(result["qc"]["flags"]), err=True)
 
 if __name__ == '__main__':
     main()

@@ -11,6 +11,8 @@ polyorder    = 3             # 2–4 is typical
 
 # Wavelength range to actually fit tellurics over (Angstrom)
 fit_wv_min_max = 6000., 9000.
+# Allow more than the default two rejection cycles for structured spectra.
+maxiter = 12
 
 # Dimensionless resolving power R = wavelength / measured FWHM, not FWHM in Angstrom.
 # Leave unset to use PypeIt's sampling-based initial estimate. If the measured

@@ -3,7 +3,12 @@
 from   astropy import time
 import click
 from pathlib import Path
-from spectrum_inputs import contributors, read_spectrum
+if __package__:
+    from .spectrum_inputs import contributors, read_spectrum
+    from . import telluric_correction
+else:
+    from spectrum_inputs import contributors, read_spectrum
+    import telluric_correction
 from astropy import table
 from astropy.io import fits
 import numpy as np
@@ -53,6 +58,8 @@ def create_header(param_file, obs_name, red_name, fname=None, trace=None, parent
         raise ValueError('Dataset contains observations of multiple objects or observing modes.')
 
     inputs = contributors(fname, trace, scidir, parent)
+    if parent and fits.getheader(fname).get('TELSHA'):
+        telluric_correction.check_placement(Path(rawdir), inputs)
     table_pypeit = table_pypeit[np.isin(table_pypeit['filename'], list(inputs))]
     if len(table_pypeit) != len(inputs) or set(table_pypeit['filename']) != set(inputs):
         raise ValueError('Missing or duplicated science exposures in dataset')
@@ -149,11 +156,29 @@ else:
 @click.option('--wlen-min', type=float, default=4000)
 
 @click.option('--coadd-parent', type=click.Path(exists=True), help='Original OneSpec for telluric output.')
+@click.option('--telluric', is_flag=True, help='Export the verified correction for this original coadd.')
 @click.option('--no-plot', is_flag=True, help='Write only the ASCII products.')
 @logged('ASCII export', 'param_file')
-def main(fname, param_file, wlen_min, obs_name, red_name, objid, coadd_parent=None, no_plot=False):
+def main(fname, param_file, wlen_min, obs_name, red_name, objid, coadd_parent=None, no_plot=False, telluric=False):
+    correction = None
+    if telluric:
+        if coadd_parent or objid is not None:
+            raise click.UsageError('Pass the original coadd alone with --telluric.')
+        coadd_parent = fname
+        fname = telluric_correction.export_product(coadd_parent)
     data, trace = read_spectrum(fname, objid)
+    if 'telluric' in data.colnames:
+        if not coadd_parent:
+            raise click.UsageError('Supply --coadd-parent or run --telluric on the original coadd.')
+        if fits.getheader(fname).get('TELSHA') or Path(fname).name == 'pypeit_raw.fits':
+            if not telluric and Path(fname).resolve() != telluric_correction.export_product(coadd_parent):
+                raise click.ClickException('Use the current bounded telluric correction.')
+            correction = Path(fname)
     header = create_header(param_file, obs_name, red_name, fname, trace, coadd_parent)
+    if correction:
+        header['TELCORR'] = 'PypeIt PCA 6000-9000 Angstrom'
+        header['TEL_SHA256'] = telluric_correction.digest(correction)
+        header['PARENT_SHA256'] = telluric_correction.digest(Path(coadd_parent))
 
     # Create output files
 
@@ -169,12 +194,17 @@ def main(fname, param_file, wlen_min, obs_name, red_name, objid, coadd_parent=No
         t.meta['comments']  = list([key + '=' +  str(header[key]) for key in list(header.keys())]) + ['COLUMNS: WAVE FLUX FLUX_ERR']
 
         new_fname = os.path.basename(fname).replace('.fits', '_' + str(int(x)) + '.ascii')
+        if correction:
+            new_fname = correction.parent / new_fname
         t.write(new_fname, format='ascii.no_header', overwrite=True)
 
     if no_plot:
         return
 
-    from plot_style import savefig_light, set_plotparams
+    if __package__:
+        from .plot_style import savefig_light, set_plotparams
+    else:
+        from plot_style import savefig_light, set_plotparams
     from matplotlib import pyplot as plt
     wave, flux = data[wave_column], data[flux_column]
     # Keep the full range visible even when the blue response diverges.
@@ -193,7 +223,7 @@ def main(fname, param_file, wlen_min, obs_name, red_name, objid, coadd_parent=No
         ax.set_ylabel(r'$F_\lambda$ ($10^{-17}$ erg s$^{-1}$ cm$^{-2}$ \AA$^{-1}$)')
         set_plotparams(ax, xticks=(1000, 200), yticks=None)
     ax.set_xlabel(r'Vacuum wavelength ($\mathrm{\AA}$)')
-    savefig_light(fig, Path(fname).stem)
+    savefig_light(fig, correction.with_suffix('') if correction else Path(fname).stem)
     plt.show()
     plt.close(fig)
 

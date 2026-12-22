@@ -132,6 +132,43 @@ in `report.json`. These provisional screens request human inspection.
 They never move the wavelength scale, rescale fluxes, replace an extraction
 or send a product to another service. Missing evidence is reported explicitly.
 
+### Telluric correction
+
+The **Telluric** view shows the original flux, corrected flux and fitted
+transmission for each science coadd. The grey windows correspond to the four
+close-ups. Expand **Band residuals and fit details** for the measurements,
+fit log and parameters. The nightly collage includes the observed spectrum
+even when the intended target was outside the slit.
+
+PypeIt fits a cubic continuum and a PCA atmosphere over 6000–9000 Å.
+Within that interval the corrected flux is F/T and the inverse variance is
+ivar × T². This propagates measurement errors only. The bounded FITS keeps
+the original flux, inverse variance and mask elsewhere, with transmission
+set to one. The native PypeIt output in `pypeit_raw.fits` may extrapolate
+far outside the fit and is retained for diagnosis only. Telluric correction
+does not recover slit losses, remove sky emission or establish source identity.
+
+For O₂ B (6860–6950 Å), H₂O (7150–7350 Å), O₂ A (7580–7710 Å) and H₂O
+(8120–8380 Å), compare the median of |F/C − 1| on the same good pixels.
+C is a straight line through the original median fluxes 20–90 Å beyond
+each band edge. Source features and noise can bias this statistic.
+These provisional checks withhold corrected ASCII when any of the following apply.
+
+- The optimizer failed or the fit reached its rejection iteration limit.
+  A separate initial continuum iteration warning is shown in the details.
+- A valid pixel was lost, transmission falls below 0.25 or exceeds 1.05,
+  or the O₂ A model never drops to 0.95.
+- A band has fewer than eight samples, a gap wider than a quarter of its
+  width, fewer than five samples on either side or a nonpositive continuum.
+- A corrected residual exceeds 15% or increases by more than three percentage points.
+- Any contributing frame lacks confirmed in-slit placement.
+
+The log rebuild checks the latest fit against the original coadd, model,
+saved hashes, wavelength grid and propagated flux and variance. It stores
+the measurements under `validation.telluric` in `report.json`. A stale
+or failed fit never falls back to an older correction. Inspect evidence
+of intrinsic features and residual absorption before scientific use.
+
 ### Wavelengths
 
 - Each arc panel uses the single-slit WaveCalib named in the DET01 spec2d

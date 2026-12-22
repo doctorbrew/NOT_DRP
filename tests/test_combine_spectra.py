@@ -44,6 +44,20 @@ class CombineTests(unittest.TestCase):
             self.assertEqual(Path('combine.par').read_text(), 'existing unrelated configuration')
             self.assertFalse(Path(captured['args'][1]).exists())
 
+    def test_post_coadd_fit_is_optional_and_failure_preserves_coadd(self):
+        with self.runner.isolated_filesystem(), patch.object(combine, 'version', return_value='3.0.0'), \
+                patch.object(combine.subprocess, 'run'), \
+                patch.object(combine.telluric_correction, 'fit', side_effect=ValueError('grid missing')) as fit:
+            self.catalogue('one.txt')
+            args = ['-o', 'out.fits', '--objid', '0', 'one.fits']
+            result = self.runner.invoke(combine.main, args)
+            self.assertEqual(result.exit_code, 0, result.output)
+            self.assertIn('grid missing', result.output)
+            fit.assert_called_once_with('out.fits')
+            result = self.runner.invoke(combine.main, ['--no-telluric', *args])
+            self.assertEqual(result.exit_code, 0, result.output)
+            fit.assert_called_once()
+
     def test_named_and_numeric_selection_agree(self):
         with self.runner.isolated_filesystem():
             self.catalogue('one.txt')

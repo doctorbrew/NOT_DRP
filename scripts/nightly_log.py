@@ -283,6 +283,9 @@ def products(root, frames, issues, additional):
                 h = hdus[0].header
                 if h.get("QAONLY") or len(hdus) < 2 or hdus[1].header.get("DMODCLS") != "OneSpec":
                     continue
+                if "telluric" in hdus[1].columns.names:
+                    issues.append(f"{path.name} · Standalone telluric product excluded from coadds.")
+                    continue
                 if h.get("FILENAME") not in frames:
                     continue
                 first = frames[h["FILENAME"]]
@@ -471,6 +474,18 @@ def build(day, root=Path("."), output=None, run=None):
         except Exception as exc:
             issues.append(f"Exposure checks incomplete. {exc}")
     assets = {}
+    telluric_collage = None
+    if any(p["extension"] == 1 for p in panels):
+        try:
+            if __package__:
+                from . import nightly_telluric
+            else:
+                import nightly_telluric
+            validation["telluric"], telluric_collage = nightly_telluric.diagnostics(
+                panels, day, dest / "figures", issues
+            )
+        except Exception as exc:
+            issues.append(f"Telluric checks unavailable. {exc}")
 
     def data(path):
         content = path.read_bytes()
@@ -504,6 +519,7 @@ def build(day, root=Path("."), output=None, run=None):
         archive=archive,
         qc=qc,
         collages=collages,
+        telluric_collage=telluric_collage,
         responses=responses,
         run=run,
         collage=collage,
