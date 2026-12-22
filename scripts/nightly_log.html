@@ -1,85 +1,45 @@
 <!doctype html>
-<html lang="en" data-halo="off"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nightly LOG – NOT/ALFOSC · {{ day }} · NOT_DRP</title>
 <style>
 :root{
   --serif:'Iowan Old Style','Palatino Linotype',Georgia,serif;--offset:76px;
-  --paper:#f7f6f0;--panel:#fffef9;--ink:#29362e;--quiet:#576158;
-  --accent:#244d3d;--active-text:#fff;--line:#dfe2d7;--rule:#bcc5b8;
-  --tint:#e9ede4;--hover:#e1e9dd;--bad:#9b301d;--warning:#f9e6db;
+  --paper:#f6f6f5;--panel:#fff;--ink:#232326;--quiet:#57585e;
+  --accent:#32343a;--active-text:#fff;--line:#dedfe0;--rule:#a0a0a8;
+  --tint:#ecedef;--hover:#e3e4e6;--bad:#962d1b;--warning:#fce7df;
 }
 @media screen{
-  :root{--glow:#6b996e;--flare:#c8ab68}
   :root[data-theme="eclipse"]{
     color-scheme:dark;
     --paper:#0e0e10;--panel:#19191d;--ink:#f8f6f1;--quiet:#c6c3bd;
     --accent:#f5eee1;--active-text:#181715;--line:#343338;--rule:#505056;
     --tint:#29292e;--hover:#37363b;--bad:#ffb49d;--warning:#452623;
-    --glow:#e6d9bb;--flare:#b3bdcc;
-  }
-  :root[data-theme="ember"]{
-    color-scheme:dark;
-    --paper:#1a100d;--panel:#261915;--ink:#fff2dc;--quiet:#ddc3ab;
-    --accent:#ffc375;--active-text:#321a07;--line:#47302a;--rule:#76503a;
-    --tint:#3d271a;--hover:#4e3326;--bad:#ffa8ac;--warning:#4c2029;
-    --glow:#ff8b21;--flare:#e93524;
-  }
-  :root[data-theme="pearl"]{
-    --paper:#f6f6f5;--panel:#fff;--ink:#232326;--quiet:#57585e;
-    --accent:#32343a;--line:#dedfe0;--rule:#a0a0a8;
-    --tint:#ecedef;--hover:#e3e4e6;--bad:#962d1b;--warning:#fce7df;
-    --glow:#9b9ba8;--flare:#e1bc8d;
-  }
-  :root[data-theme="linen"]{
-    --paper:#fbf5e9;--panel:#fffdf7;--ink:#382b21;--quiet:#6c5542;
-    --accent:#874318;--line:#e8d9c6;--rule:#b79875;
-    --tint:#f3e6cf;--hover:#f1dfc2;--bad:#99251d;--warning:#fde3dc;
-    --glow:#f0a339;--flare:#e57854;
   }
   :root[data-theme="jade"]{
-    --paper:#eff9f6;--panel:#fcfffd;--ink:#17332f;--quiet:#43615b;
-    --accent:#006258;--line:#cfe6dd;--rule:#84b3a5;
-    --tint:#dcf1eb;--hover:#d0ebe2;--bad:#972f1e;--warning:#ffe6dc;
-    --glow:#5bc9b7;--flare:#c4d65d;
+    --paper:#f4fbf9;--panel:#fdfffe;--ink:#17332f;--quiet:#43615b;
+    --accent:#087166;--line:#d9ebe5;--rule:#98c2b6;
+    --tint:#e6f5f0;--hover:#ddf2eb;--bad:#972f1e;--warning:#ffe6dc;
   }
-  .sky{width:100%;padding:18px 0;position:relative;isolation:isolate;overflow:hidden}
-  .sky .brand{color:var(--ink);font-size:clamp(20px,5vw,33px)}
-  .sky .eyebrow{color:var(--accent);letter-spacing:.16em}
-  @media(max-width:650px){.sky{--diameter:76px;--rim:1px;padding:10px 0}}
-  .sky::before,.sky::after{position:absolute;content:"";z-index:-1;pointer-events:none}
-  .sky::before{inset:0;background:
-   radial-gradient(ellipse 29% 92% at 82% 93%,color-mix(in srgb,var(--glow) 34%,transparent),transparent),
-   radial-gradient(ellipse 27% 100% at 99% 110%,color-mix(in srgb,var(--flare) 42%,transparent),transparent)}
-  .sky::after{width:var(--diameter,142px);aspect-ratio:1;left:82%;top:84%;transform:translate(-50%,-50%);border-radius:50%;
-   background:linear-gradient(140deg,color-mix(in srgb,var(--paper) 94%,var(--glow)),var(--paper) 55%) padding-box,
-   conic-gradient(from 220deg,transparent 0deg,var(--glow) 82deg,var(--ink) 108deg,var(--glow) 141deg,var(--flare) 222deg,transparent 300deg) border-box;
-   border:var(--rim,2px) solid transparent;
-   box-shadow:0 0 7px color-mix(in srgb,var(--glow) 45%,transparent),
-    -12px -8px 40px color-mix(in srgb,var(--glow) 20%,transparent),
-    12px 0 40px color-mix(in srgb,var(--flare) 25%,transparent),
-    inset 5px 5px 16px color-mix(in srgb,var(--glow) 15%,transparent)}
-  [data-halo="soft"] .sky::after,[data-halo="off"] .sky::after,[data-halo="off"] .sky::before{display:none}
-  [data-halo="soft"] .sky::before{background:radial-gradient(ellipse 40% 120% at 77% 103%,color-mix(in srgb,var(--glow) 42%,transparent),transparent),
-  radial-gradient(ellipse 38% 120% at 104% 33%,color-mix(in srgb,var(--flare) 44%,transparent),transparent)}
 }
 .themes{display:flex;flex-wrap:wrap;align-items:center;gap:3px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
 .themes label{position:relative;cursor:pointer;font-size:13px;font-weight:600}
 .themes input{position:absolute;opacity:0;width:1px;height:1px}
 .themes span{display:flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid transparent;border-radius:6px}
-.themes [name=theme]+span::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--swatch);box-shadow:0 0 0 1px #80808055}
-.themes strong{font-size:13px;font-weight:500;color:var(--quiet);margin:0 6px}
+.themes span::before{content:"";width:11px;height:11px;border-radius:50%;background:var(--swatch);box-shadow:0 0 0 1px #80808055}
 .themes label:hover span{background:var(--hover)}
 .themes :checked+span{background:var(--tint);border-color:var(--accent);color:var(--accent)}
 .themes :focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
 @media(max-width:550px){
-  .themes.palette{display:grid;grid-template-columns:repeat(3,1fr);width:100%}
-  .palette span{justify-content:center;padding:6px 4px}
+  .themes{width:100%}
+  .themes label{flex:1 0 30%}
+  .themes span{justify-content:center;padding:6px 4px}
 }
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.55 'Avenir Next',Avenir,'Helvetica Neue',Arial,sans-serif}
 main{max-width:1480px;margin:auto;padding:28px 32px 60px}a,summary{color:var(--accent);text-underline-offset:3px;cursor:pointer}a:hover{text-decoration-thickness:2px}:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 header,.intro,.bar,figcaption,.flex,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.sky .brand{display:block}
-header{border-bottom:1px solid var(--line);margin-bottom:24px}.brand{font:26px var(--serif);color:var(--accent)}
+header{border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:24px}
+header .eyebrow{color:var(--accent);letter-spacing:.16em}
+.brand{display:block;font:clamp(22px,4vw,33px) var(--serif)}
 .eyebrow,th,.label{text-transform:uppercase;letter-spacing:.1em;font-size:11px;color:var(--quiet)}
 h1,h2,h3{font-family:var(--serif);font-weight:400;color:var(--accent);line-height:1.15}h1{font-size:38px;margin:4px 0 12px}h2{font-size:27px;margin:0 0 16px}h3{font-size:22px;margin:0}
 p{margin:6px 0 12px}.intro p{font-variant-numeric:tabular-nums;text-align:right}.caption,footer,small{font-size:13px;color:var(--quiet)}.warn{color:var(--bad);font-weight:600}.note{border-left:3px solid var(--bad);padding:10px 15px;background:var(--warning);margin:10px 0}
@@ -115,7 +75,7 @@ figure+details{margin-top:0}
 footer{border-top:1px solid var(--line);padding-top:16px;margin-top:32px}
 dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;padding:8px;border:1px solid var(--line);border-radius:8px}dialog::backdrop{background:#172c43bb}dialog .flex{position:sticky;top:0;background:var(--panel);padding:6px}dialog img{max-height:80vh;cursor:zoom-in}dialog img.full{max-height:none;max-width:none;cursor:zoom-out}
 [hidden]{display:none!important}
-@media(max-width:800px){main{padding:18px 12px 36px}.grid{grid-template-columns:1fr}h1{font-size:32px}.intro p{text-align:left}.bar{gap:4px}.bar div{flex-wrap:wrap;width:100%}.bar button{white-space:nowrap;padding:6px 8px;font-size:13px}select{width:100%}.brand{font-size:22px}.source{font-size:21px}}
+@media(max-width:800px){main{padding:18px 12px 36px}.grid{grid-template-columns:1fr}h1{font-size:32px}.intro p{text-align:left}.bar{gap:4px}.bar div{flex-wrap:wrap;width:100%}.bar button{white-space:nowrap;padding:6px 8px;font-size:13px}select{width:100%}.source{font-size:21px}}
 @media print{.themes,.bar,nav,dialog{display:none!important}figure{break-inside:avoid}main{padding:0}.scroll{overflow:visible}table{white-space:normal}}
 </style></head>
 {% macro file(p,label='') -%}<a href="{{link(p)}}" download{% if label %} title="{{p.name}}"{% endif %}>{{label or p.name}}</a>{%- endmacro %}
@@ -143,52 +103,27 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {%- endmacro %}
 <body><main>
 <header>
-<div class="themes palette" role="radiogroup" aria-label="Report theme" hidden>
-{% for name,swatch in [
-  ('Forest','#244d3d'),('Eclipse','#f5eee1'),('Ember','#ffc375'),
-  ('Pearl','#32343a'),('Linen','#874318'),('Jade','#006258')
-] %}
+<div><span class="eyebrow">NOT / ALFOSC</span><span class="brand">Nightly reduction log</span></div>
+<div class="themes" role="radiogroup" aria-label="Report theme" hidden>
+{% for name,swatch in [('Pearl','#32343a'),('Eclipse','#f5eee1'),('Jade','#087166')] %}
 <label style="--swatch:{{swatch}}"><input type="radio" name="theme" value="{{name|lower}}"{% if loop.first %} checked{% endif %}><span>{{name}}</span></label>
 {% endfor %}
 </div>
-<div class="themes" role="radiogroup" aria-label="Header halo" hidden>
-<strong>Halo</strong>
-{% for name in ['Off','Soft','Ring'] %}
-<label><input type="radio" name="halo" value="{{name|lower}}"{% if loop.first %} checked{% endif %}><span>{{name}}</span></label>
-{% endfor %}
-</div>
-<div class="sky"><span class="eyebrow">NOT / ALFOSC</span><span class="brand">Nightly reduction log</span></div>
 </header>
 <script>
 {
- const root=document.documentElement;
- const themes=document.querySelector('[name=theme]').closest('.themes');
- const halos=document.querySelector('[name=halo]').closest('.themes');
- function restore(group,key,fallback){
-   const choices=[...group.querySelectorAll('input')];
-   let saved;
-   try { saved=localStorage.getItem(key); } catch { /* Local files may lack storage. */ }
-   const choice=choices.find(c=>c.value===saved) || choices.find(c=>c.value===fallback) || choices[0];
-   choice.checked=true;
-   root.dataset[choice.name]=choice.value;
-   group.hidden=false;
- }
- function save(key,choice){
-   root.dataset[choice.name]=choice.value;
-   try { localStorage.setItem(key,choice.value); } catch { /* Session only. */ }
- }
- const themeKey='NOT_DRP.theme';
- const haloKey=()=>'NOT_DRP.halo.'+root.dataset.theme;
- function restoreHalo(){
-   restore(halos,haloKey(),root.dataset.theme==='forest'?'off':'ring');
- }
- restore(themes,themeKey,'forest');
- restoreHalo();
- themes.onchange=event=>{
-   save(themeKey,event.target);
-   restoreHalo();
+ const picker=document.querySelector('.themes'), key='NOT_DRP.theme';
+ const choices=[...picker.querySelectorAll('input')];
+ let saved;
+ try { saved=localStorage.getItem(key); } catch { /* Local files may lack storage. */ }
+ const current=choices.find(choice=>choice.value===saved) || choices[0];
+ current.checked=true;
+ document.documentElement.dataset.theme=current.value;
+ picker.onchange=event=>{
+   document.documentElement.dataset.theme=event.target.value;
+   try { localStorage.setItem(key,event.target.value); } catch { /* Session only. */ }
  };
- halos.onchange=event=>save(haloKey(),event.target);
+ picker.hidden=false;
 }
 </script>
 <div class="intro"><div><span class="eyebrow">Observing night</span><h1>{{day}}</h1></div>
