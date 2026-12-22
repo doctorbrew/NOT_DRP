@@ -151,13 +151,9 @@ def acquisition(raw, run, frames, issues):
         for name in row["science"].split():
             frames[name]["visit"] = row
         if row["status"] != "INSIDE" or row.get("warnings"):
-            message = (
-                " Verify source identity before classification."
-                if row["status"] == "OUTSIDE"
-                else ""
-            )
+            status = "Outside slit" if row["status"] == "OUTSIDE" else row["status"]
             issues.append(
-                f"{row['target']} · {row['status']} · {row['science']}.{message} {row.get('warnings','')}"
+                f"{row['target']} · {status} · {row['science']}. {row.get('warnings','')}".rstrip()
             )
     return rows
 
@@ -265,6 +261,18 @@ def ascii_exports(root, path, frame):
     return result
 
 
+def placement_warning(frames):
+    """Distinguish a confirmed miss from partial or unavailable placement evidence."""
+    statuses = {
+        (f["visit"] or {}).get("status") for f in frames if f["role"] == "Science"
+    }
+    if statuses == {"OUTSIDE"}:
+        return "Outside slit"
+    if "OUTSIDE" in statuses:
+        return "Some exposures outside slit"
+    return "Check slit placement" if statuses - {"INSIDE"} else ""
+
+
 def products(root, frames, issues, additional):
     """Follow PypeIt HISTORY, including the actual trace selected in each exposure."""
     sources = {f["spec"].name: f for f in frames.values() if f["spec"]}
@@ -294,21 +302,16 @@ def products(root, frames, issues, additional):
                 exports = ascii_exports(root, path, first)
                 for f, (_, trace) in zip(members, pairs):
                     f["traces"][trace]["used"].append(path.name)
+                warning = placement_warning(members)
+                product = path.stem.removeprefix(first["target"] + "_")
+                if warning and product == "OFFSLIT_unidentified":
+                    product = "Coadd"
                 panels.append(
                     dict(
                         path=path,
                         extension=1,
-                        title=first["target"]
-                        + " / "
-                        + path.stem.removeprefix(first["target"] + "_")
-                        + (
-                            " / Check slit placement"
-                            if any(
-                                not m["visit"] or m["visit"]["status"] != "INSIDE"
-                                for m in members
-                            )
-                            else ""
-                        ),
+                        title=f"{first['target']} / {product}" + (f" / {warning}" if warning else ""),
+                        placement_warning=warning,
                         target=first["target"],
                         exports=exports,
                         members=[
@@ -419,11 +422,7 @@ def build(day, root=Path("."), output=None, run=None):
                 visits=target_visits,
                 alias=next((v["alias"] for v in target_visits if v.get("alias")), ""),
                 panels=[p for p in panels if p["target"] == target],
-                warn=any(
-                    f["role"] == "Science"
-                    and (not f["visit"] or f["visit"]["status"] != "INSIDE")
-                    for f in rows
-                ),
+                warn=placement_warning(rows),
             )
         )
     archive = sorted(p for p in (root / "datasets").glob(day + "-*") if p.is_file())

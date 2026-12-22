@@ -189,6 +189,35 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn("delta_gr", report)
         self.assertNotIn("delta_mag", report["bands"]["g"])
 
+        frames["a"]["visit"] = dict(status="OUTSIDE")
+        result = dict(status="consistent", flags=[], delta_gr=0.1,
+                      bands=dict(g=dict(delta_mag=0.1, ratio=1.1)))
+        with patch.object(review.phot, "filters", return_value=[]), patch.object(
+            review.phot, "validate", return_value=result
+        ):
+            report, _, _ = review.photometry(panel, frames, self.root)
+        self.assertEqual(report["status"], "outside_slit")
+        self.assertEqual(report["flags"], ["outside_slit"])
+        self.assertNotIn("delta_gr", report)
+        self.assertNotIn("delta_mag", report["bands"]["g"])
+        self.assertNotIn("ratio", report["bands"]["g"])
+
+    def test_coadd_photometry_warning_is_not_an_exposure_measurement(self):
+        frame = dict(target="Test", role="Science", visit=None, image=None, spec=None, traces={})
+        panel = dict(extension=1, title="Test", members=[("a", "trace")],
+                     path=self.root / "combined.fits")
+        photo = dict(flags=["flux_mismatch"], status="review")
+        issues = []
+        with patch.object(review, "compare_members", return_value=None), patch.object(
+            review, "photometry", return_value=(photo, None, self.root / "missing")
+        ), patch.object(review, "save", return_value=None):
+            result, _ = review.review(
+                self.root, "2026-12-19", {"a": frame}, [panel], self.root, self.root, issues
+            )
+        self.assertEqual(result["exposures"]["a"]["flags"], review.initial_flags(frame))
+        self.assertEqual(result["coadds"]["combined.fits"]["photometry"], photo)
+        self.assertIn("flux mismatch", issues[0])
+
     def test_exposure_flags_follow_used_trace(self):
         f = dict(
             visit=dict(status="OUTSIDE"),

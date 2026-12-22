@@ -90,11 +90,8 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% endmacro %}
 {% macro flags(items) -%}
 {% set short = {
-  'Placement OUTSIDE':'Outside slit',
   'Extended wings / possible host or neighbour':'Extended wings',
   'Extraction dependent flux':'Extraction mismatch',
-  'Coadd photometry / identity unverified':'Identity unverified',
-  'Coadd photometry / review':'Check photometry',
   'Arc RMS over 0.30 px':'Arc RMS > 0.30 px',
   'Sky residual over 10 percent':'Sky residual > 10%',
   'Sky shift over 3 A':'Sky shift > 3 Å'
@@ -132,7 +129,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <button type="button" data-mode="{{mode}}" aria-pressed="{{'true' if mode=='all' else 'false'}}">{{label}}</button>{% endfor %}</div>
 <select aria-label="Jump to target"><option value="">Jump to target</option>{% for s in sources %}<option value="source-{{loop.index}}">{{s.name}}</option>{% endfor %}</select></div>
 <nav data-group="overview">{% for id,title in [('observations','Observing log'),('targets','Source review'),('issues','Issues'),('calibrations','Calibrations'),('archive','Reduction archive'),('downloads','Download spectra')] %}<a href="#{{id}}">{{title}}</a>{% endfor %}</nav>
-{% for v in outside %}<p class="note"><a class="warn" href="#{{v.id}}">{{v.target}} · Outside the slit</a> · {{'%.2f'|format(v.cross_as|abs)}}″ offset · {{v.width_as}}″ slit · Verify identity before classification.</p>{% endfor %}
+{% for v in outside %}<p class="note"><a class="warn" href="#{{v.id}}">{{v.target}} · Outside the slit</a> · {{'%.2f'|format(v.cross_as|abs)}}″ offset · {{v.width_as}}″ slit</p>{% endfor %}
 <section id="observations" data-group="overview"><h2>Observing log</h2>
 <div class="scroll"><table><thead><tr>{% for title in ['Target','Start UTC','Role','Raw frame','Grism / slit','Time (s)','Airmass','Acquisition','Extraction'] %}<th>{{title}}</th>{% endfor %}</tr></thead><tbody>
 {% for name,f in frames.items() %}<tr><td><a href="#frame-{{loop.index}}"><b>{{f.target}}</b></a></td><td>{{f.utc[:19]|replace('T',' ')}}</td><td>{{f.role}}</td><td>{{file(f.raw,name)}}</td>
@@ -146,11 +143,12 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% if frames.values()|selectattr('checks','defined')|list %}
 <section id="exposure-review" data-group="overview qc"><h2>Exposure checks</h2>
 <details><summary>How to read the QC flags</summary>
+<p><b>Arc RMS.</b> Scatter of the lamp-line wavelength fit in detector pixels. Values above 0.30 px trigger review. Exposures can share the same fit.</p>
+<p><b>Outside slit.</b> The requested position falls beyond a slit edge. Select the frame and expand “Outside slit” to inspect the recorded light. ZTF comparisons require all coadd members to be inside.</p>
 <p><b>Sky line residuals.</b> We sample the background away from the traces at atmospheric [O I] 5578.89, 6302.05 and 6365.54 Å in topocentric vacuum. Offsets are measured minus reference. No wavelength shift is applied.</p>
 <p><b>Slit loss.</b> The 5500 Å estimate models a point source at the observed peak. A missed transient has a separate estimate. No flux correction is applied.</p>
 <p><b>Extended wings.</b> Mean signal 12–24 pixels from the trace exceeds 10% of the mean within 8 pixels in at least two bands. Seeing, host light, a neighbour or sky residuals can contribute.</p>
 <p><b>Extraction mismatch.</b> Boxcar and optimal median fluxes differ by more than 20% of the optimal value in at least two bands.</p>
-<p><b>Identity unverified.</b> The coadd has an unconfirmed placement. We withhold its magnitude difference from ZTF. A clean row alone cannot confirm identity or absolute calibration.</p>
 </details>
 <div class="scroll"><table><thead><tr><th>Frame</th><th>Target</th><th>Arc RMS (px)</th><th>[O I] offsets (Å)<small>5578.89 / 6302.05 / 6365.54</small></th><th>Slit loss · 5500 Å<small>PSF at observed peak</small></th><th>Review flags</th></tr></thead><tbody>
 {% for f in frames.values() if f.checks is defined %}{% set c=f.checks %}
@@ -158,7 +156,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <td>{{'%.3f'|format(c.arc.rms_px) if c.arc is defined else '—'}}</td>
 <td>{% if c.sky is defined %}{% for line in c.sky.lines %}{{'%+.2f'|format(line.measurement.offset_A) if line.measurement else '—'}}{{' / ' if not loop.last}}{% endfor %}{% else %}—{% endif %}</td>
 <td>{{'%.1f%%'|format(100*c.slit_loss.loss_at_A[5500]) if c.slit_loss is defined else '—'}}</td>
-<td style="white-space:normal" class="{{'warn' if c.flags}}">{{flags(c.flags)}}</td></tr>
+<td style="white-space:normal" class="{{'warn' if c.flags}}">{{'Outside slit' if 'Placement OUTSIDE' in c.flags else flags(c.flags)}}</td></tr>
 {% endfor %}</tbody></table></div></section>{% endif %}
 <section id="targets"><h2>Source review</h2>
 {% if collage %}<details data-group="acq" class="collage"><summary>Nightly slit placement</summary>
@@ -174,7 +172,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% if daily %}<details data-group="spec"><summary>Nightly spectra</summary>{{plot(daily,'Spectra · '+day)}}</details>{% endif %}
 
 {% for s in sources %}<article id="source-{{loop.index}}" class="source"><h3>{{s.name}}{% if s.alias %} / {{s.alias}}{% endif %}</h3>
-{% if s.warn %}<span class="warn">Identity unverified · Check slit placement.</span>{% endif %}</article>
+{% if s.warn %}<span class="warn">{{s.warn}}</span>{% endif %}</article>
 <div class="review" data-target="source-{{loop.index}}">
 {% for v in s.visits %}<div id="{{v.id}}" data-group="acq">
 <div class="flex"><div class="label">Acquisition{% if v.n_ztf|default(0) and v.n_inside is defined %} · {{v.n_inside}}/{{v.n_ztf}} ZTF positions inside{% endif %}</div>{{badge(v)}}</div>
@@ -199,8 +197,10 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <details><summary>Coadd inputs</summary><p>{{panel.path.name}}</p>
 <p>Each spectrum retains its native grid, mask and flux scale. PypeIt may weight exposures and reject pixels during coaddition.</p></details></div>{% endif %}
 {% if panel.photo is defined %}{% set ph=panel.photo %}<div data-group="qc spec">
-<div class="flex"><h3>ZTF photometry</h3>
-<span class="{{'warn' if ph.flags}}">{{ph.status|replace('_',' ')|capitalize}}{% for flag in ph.flags if flag!=ph.status %} · {{flag|replace('_',' ')}}{% endfor %}</span></div>
+<div class="flex"><h3>Coadd − ZTF</h3>
+<span class="{{'warn' if ph.flags}}">{% if panel.placement_warning %}{{panel.placement_warning}}
+{% elif ph.delta_gr is defined %}{% for band,b in ph.bands.items() %}{{band}} {{'%+.2f'|format(b.delta_mag)}} · {% endfor %}g−r {{'%+.2f'|format(ph.delta_gr)}} mag
+{% else %}{{ph.status|replace('_',' ')|capitalize}}{% endif %}</span></div>
 {% if panel.photo_plot %}{{plot(panel.photo_plot,s.name+' / ZTF and synthetic AB magnitudes')}}{% endif %}
 <div class="scroll"><table><thead><tr><th>Band</th><th>Synthetic AB</th><th>ZTF AB at spectrum</th><th>Difference (mag)</th><th>Sampling</th></tr></thead><tbody>
 {% for band,b in ph.bands.items() %}<tr><td>{{band}}</td><td>{{'%.3f ± %.3f'|format(b.synthetic_ab,b.diag_err_mag) if b.synthetic_ab is defined else '—'}}</td>
@@ -208,6 +208,9 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <td>{{'%+.3f'|format(b.delta_mag) if b.delta_mag is defined else '—'}}</td>
 <td>{{(b.flags+b.photometry.flags)|join(', ')|replace('_',' ') or 'Bracketed'}}</td></tr>{% endfor %}</tbody></table></div>
 <details><summary>Photometry and timing <small>· MJD {{'%.5f'|format(ph.mid_mjd)}} UTC</small></summary>
+{% if panel.placement_warning %}<p>Magnitude differences require all exposures to be inside the slit.</p>
+{% else %}{% if ph.flags %}<p class="warn">{{ph.flags|join(' · ')|replace('_',' ')}}</p>{% endif %}
+<p>Review |Δg| or |Δr| above 0.20 mag, or |Δ(g−r)| above 0.15 mag. Negative Δg or Δr means the spectrum is brighter than the ZTF difference photometry in that band.</p>{% endif %}
 <p>{{panel.path.name}} · {{ph.provider}} snapshot {{ph.fetched or 'unavailable'}}</p>
 <p>ZTF fluxes are interpolated between nights bracketing the exposure-weighted midpoint. Synthetic errors use only diagonal spectral variance. Host light and slit losses can affect the comparison. No rescaling is applied.</p></details></div>{% endif %}
 {% endfor %}
@@ -220,9 +223,13 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% for f in s.frames if f.checks is defined %}<div data-group="qc" id="review-{{f.index}}">
 <div class="label">{{f.raw.name}} · Quality checks</div>
 {% if f.checks.flags %}
-{% if ' (' in f.checks.flags|join(' ') %}<details><summary class="warn">{{flags(f.checks.flags)}}</summary>
-<ul>{% for error in f.checks.flags if ' (' in error %}<li>{{error}}</li>{% endfor %}</ul></details>
-{% else %}<p class="warn">{{flags(f.checks.flags)}}</p>{% endif %}
+{% set missed='Placement OUTSIDE' in f.checks.flags %}
+{% set other=f.checks.flags|reject('equalto','Placement OUTSIDE')|list %}
+{% set summary='Outside slit' if missed else flags(other) %}
+{% if (missed and other) or ' (' in other|join(' ') %}<details><summary class="warn">{{summary}}</summary>
+{% if missed %}<p>Recorded light · {{flags(other)}}</p>{% endif %}
+{% if ' (' in other|join(' ') %}<ul>{% for error in other if ' (' in error %}<li>{{error}}</li>{% endfor %}</ul>{% endif %}</details>
+{% else %}<p class="warn">{{summary}}</p>{% endif %}
 {% endif %}
 {% if f.checks.slit_loss is defined %}{% set sl=f.checks.slit_loss %}
 {% if f.loss_plot %}{{plot(f.loss_plot,f.raw.name+' / Slit losses at observed peak','Slit losses at observed peak')}}{% endif %}
@@ -241,7 +248,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <div class="metrics">{% for radius,lost in sl.core.aperture_loss.items() %}<span>{{'%.1f'|format(radius)}}″ radius · {{'%.1f%%'|format(100*lost)}}</span>{% endfor %}</div>
 <p>Each fraction is the light blocked by the measured slit within a circular aperture on the sky-subtracted open image. Extended emission and neighbours contribute.</p></details>
 {% if sl.status=='OUTSIDE' %}<details><summary>Missed target · placement only</summary>
-<p>Requested position {{'%+.2f'|format(sl.requested_offset_as)}}″ · {{'%.1f%%'|format(100*sl.requested_loss_5500)}} model loss at 5500 Å. This estimate applies only to the missed transient. The extracted source remains unidentified.</p></details>{% endif %}
+<p>Requested position {{'%+.2f'|format(sl.requested_offset_as)}}″ · {{'%.1f%%'|format(100*sl.requested_loss_5500)}} model loss at 5500 Å. This estimate applies only to the missed transient.</p></details>{% endif %}
 {% elif f.checks.slit_loss_error is defined %}<details><summary class="warn">Slit loss unavailable</summary><p>{{f.checks.slit_loss_error}}</p></details>{% endif %}
 {% if f.arc_plot is defined and f.arc_plot %}{% set arc=f.checks.arc %}
 <details><summary>Arc residuals <small>· {{'%.3f'|format(arc.rms_A)}} Å RMS</small></summary>
@@ -286,7 +293,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% for f in files %}<tr><td>{{file(f.path)}}</td><td>{{f.utc}}</td><td>{{f.kind}}</td><td>{{f.name}}</td></tr>{% endfor %}</tbody></table></div></details></section>
 <section id="downloads" data-group="overview files"><h2>Download spectra</h2>
 {% for s in sources if s.panels %}<h3>{{s.name}}</h3>
-{% if s.warn %}<p class="warn">Verify source identity before sharing.</p>{% endif %}
+{% if s.warn %}<p class="warn">{{s.warn}}</p>{% endif %}
 {% for p in s.panels %}<div class="links">{{file(p.path)}}{% for a in p.exports %}{{file(a,'ASCII ≥ '+a.stem.split('_')[-1]+' Å')}}{% endfor %}</div>{% endfor %}
 {% else %}<p>No verified science spectrum available.</p>{% endfor %}</section>
 <footer>NOT_DRP · {{day}}<a href="#observations">Back to observing log ↑</a></footer>

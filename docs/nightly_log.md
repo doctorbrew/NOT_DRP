@@ -239,6 +239,10 @@ independently centred standards before using it for continuum fits.
 
 ### Extraction and possible host light
 
+- When the requested position falls outside the slit, the exposure row
+  shows only **Outside slit**. Select the frame and expand **Outside slit**
+  to see the other checks on the recorded light. The manifest retains
+  the individual exposure diagnostics.
 - Review S/N below 5 or missing, missing products, unverified slit placement,
   ambiguous traces and uncalibrated science extractions. For coadds, only
   the trace IDs recorded in HISTORY enter the member comparison. Separate
@@ -276,6 +280,9 @@ saved acquisition unchanged. To update placement, regenerate the
 local. Acquisition `--offline` and ordinary log rebuilds perform no
 photometry downloads.
 
+The **Coadd − ZTF** section reports the magnitude differences and their
+review flags once per combined spectrum. Negative differences mean the
+spectrum is brighter than the interpolated ZTF difference photometry.
 The photometric comparison uses the exposure-weighted midpoint of the
 verified coadd members. The filter IDs, support, photon convention, XML
 hashes, snapshot date, bracketing epochs, uncertainties and flags are in

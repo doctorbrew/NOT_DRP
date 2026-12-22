@@ -147,9 +147,10 @@ def photometry(panel, frames, cache):
     result["photometry_sha256"] = (
         hashlib.sha256(source.read_bytes()).hexdigest() if source.exists() else None
     )
-    if not all((f["visit"] or {}).get("status") == "INSIDE" for f in members):
-        result["status"] = "identity_unverified"
-        result["flags"] = ["identity_unverified"]
+    placements = {(f["visit"] or {}).get("status") for f in members}
+    if placements != {"INSIDE"}:
+        result["status"] = "outside_slit" if placements == {"OUTSIDE"} else "identity_unverified"
+        result["flags"] = [result["status"]]
         result.pop("delta_gr", None)
         for b in result["bands"].values():
             b.pop("delta_mag", None)
@@ -222,9 +223,10 @@ def review(root, day, frames, panels, cache, folder, issues):
         f["checks"] = row
         f["alternatives"] = []
         title = f"{f['target']} / {Path(name).stem}"
-        if f["role"] == "Science" and (f["visit"] or {}).get("status") != "INSIDE":
-            title += " / Check slit placement"
         visit = f["visit"]
+        status = (visit or {}).get("status")
+        if f["role"] == "Science" and status != "INSIDE":
+            title += " / Outside slit" if status == "OUTSIDE" else " / Check slit placement"
         if (
             f["role"] == "Science"
             and visit
@@ -350,11 +352,7 @@ def review(root, day, frames, panels, cache, folder, issues):
             issues.append(f"{path.name} · Member comparison unavailable. {exc}")
         try:
             result, payload, source = photometry(panel, frames, cache)
-            for name, _ in panel["members"]:
-                if result["flags"]:
-                    checks[name]["flags"].append(
-                        "Coadd photometry / " + result["status"].replace("_", " ")
-                    )
+            # The comparison measures the combined spectrum, not its individual inputs.
             info["photometry"] = result
             panel["photo"] = result
             panel["photo_plot"] = plot(
@@ -364,13 +362,11 @@ def review(root, day, frames, panels, cache, folder, issues):
                 plots.photometry,
                 payload,
             )
-            if result["flags"]:
+            if result["flags"] and result["status"] not in ("outside_slit", "identity_unverified"):
                 issues.append(
-                    f"{path.name} · ZTF review · " + ", ".join(result["flags"])
+                    f"{path.name} · ZTF review · " + ", ".join(result["flags"]).replace("_", " ")
                 )
         except errors as exc:
-            for name, _ in panel["members"]:
-                checks[name]["flags"].append("Coadd photometry unavailable")
             info["photometry_error"] = str(exc)
             issues.append(f"{path.name} · ZTF comparison unavailable. {exc}")
     collages = {}

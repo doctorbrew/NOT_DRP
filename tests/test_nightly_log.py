@@ -177,7 +177,7 @@ class NightlyLog(unittest.TestCase):
         for label in (
             "Outside the slit",
             "-2.00",
-            "Identity unverified",
+            "Outside slit",
             "How to read the QC flags",
             "Astrometry and files",
         ):
@@ -190,6 +190,27 @@ class NightlyLog(unittest.TestCase):
         ):
             self.assertIn(note, html)
             self.assertNotIn(note, visible)
+        self.assertNotIn("Identity unverified", html)
+        self.assertNotIn("Verify source identity", html)
+        # A miss is the sole summary, even when other diagnostics are available.
+        table = html.split('id="exposure-review"', 1)[1].split("</section>", 1)[0]
+        self.assertIn('class="warn">Outside slit</td>', table)
+        self.assertIn('class="warn">Outside slit</summary>', html)
+        self.assertIn("Missing spec2d", html)
+        self.assertNotIn("Missing spec2d", visible)
+
+    def test_placement_warning_distinguishes_mixed_and_missing_visits(self):
+        def frame(status):
+            return dict(role="Science", visit=dict(status=status) if status else None)
+
+        outside = frame("OUTSIDE")
+        inside = frame("INSIDE")
+        self.assertEqual(log.placement_warning([outside, outside]), "Outside slit")
+        self.assertEqual(log.placement_warning([outside, inside]), "Some exposures outside slit")
+        self.assertEqual(log.placement_warning([inside, frame(None)]), "Check slit placement")
+        self.assertEqual(log.placement_warning([frame("REVIEW")]), "Check slit placement")
+        self.assertEqual(log.placement_warning([inside]), "")
+        self.assertEqual(log.placement_warning([dict(role="Standard", visit=None)]), "")
 
     def test_no_stale_success_and_no_cross_target_binding(self):
         self.row["target"] = "Other"
