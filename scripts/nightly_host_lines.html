@@ -32,10 +32,14 @@
 <tbody>{% for l in r.origin.lines %}<tr><td>{{l.group}}</td><td>{{'%+.2f'|format(l.peak_offset_pixels) if l.peak_offset_pixels is number else '—'}}</td><td>{{l.status}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 <p>Grey bands mark sky and telluric exclusions. The red window marks the zoom. Spatial profiles are scaled separately. Check the fit and the continuum on both sides.</p>
 <div class="links">{{file(h.folder/'lines.json','Fit evidence')}}{{file(h.folder/'profiles.npz','Spectra and profiles')}}</div></details>
+{% include 'nightly_trace_review.html' %}
 {% if r.point is defined %}
 <details><summary>Experimental point-source extraction</summary>
 {{plot(h.folder/'Point',f.raw.name+' / Point-source trial')}}
 <p>Acquisition seeing proxy at 6000 Å · {{'%.2f'|format(r.point.fwhm_px)}} px · Median reduced χ² {{'%.2f'|format(r.point.median_chi2red)}}. A coincident unresolved host can bias the point flux.</p>
+{% if f.trace_review is defined and f.trace_review.record.point_recovery is defined %}
+<p>Injected point flux recovered at 0.85×, 1× and 1.15× seeing · {% for v in f.trace_review.record.point_recovery %}{{'%.1f%%'|format(100*v)}}{{' / ' if not loop.last else ''}}{% endfor %}. Fixed weights and background model.</p>
+{% endif %}
 {{file(h.folder/'Point.fits','QA FITS · Point source and model variations')}}</details>
 {% elif r.point_error is defined %}<details><summary>Point-source trial unavailable</summary>{{r.point_error}}</details>{% endif %}
 {% endif %}

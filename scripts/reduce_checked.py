@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 import click
 
@@ -52,7 +53,9 @@ def run_dataset(dataset, regions=None, spacing=None, boxcar_radius=None):
         raise ValueError('Use a fresh science directory to avoid stale products')
     with out.open('x') as stream:
         stream.write(configured)
-    subprocess.run(['run_pypeit', str(out)], check=True)
+    capture = Path(dirs[0].strip()) / 'reduction-evidence'
+    subprocess.run([sys.executable, str(Path(__file__).with_name('capture_reduction.py')),
+                    str(capture), str(out)], check=True)
 
 
 if __package__:

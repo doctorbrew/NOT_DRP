@@ -184,13 +184,104 @@ coadd flux, telluric correction or photometry seeds the search.
   calibration is available, a separate [point-source trial](host_photometry.md)
   uses the measured Moffat beta and seeing adjusted to 6000 Å and the
   exposure airmass. The experimental QAONLY FITS contains the point-source
-  fit and six sensitivity tests. It cannot replace the science extraction.
+  fit and eight sensitivity tests. It cannot replace the science extraction.
 
 The dated log's `host-lines/` directory stores JSON fit evidence, NPZ
 spectra and profile windows, QA FITS and PDF/300 dpi JPG figures. Each
 collage covers up to four exposures. The builder checks input, code and
 output hashes before reuse. A changed cached product is withheld. Find the
 summaries under `validation.host_lines` in the nightly manifest.
+
+### Trace review
+
+Open **Host lines** and expand the cards under each exposure. The trace
+review runs automatically after the independent host search on unbinned
+Grism 4 products. It adapts the EFOSpec weak-line, geometry and paired-width
+diagnostics from revision `eb51ee7`. All distances use ALFOSC DET01 pixels.
+
+- **Hα at the trace** compares narrow Hα and [N II] with the same model
+  plus a nonnegative broad Hα profile on identical samples. The [N II]
+  ratio is 3 to 1. Pixel-integrated Gaussians share a velocity shift.
+  The observed narrow FWHM grid spans 0.6–1.6 times the local arc FWHM.
+  The broad templates use rest σ of 25, 40 and 60 Å convolved with a
+  Gaussian arc proxy. Slit illumination can change the effective resolution.
+  No intrinsic width is reported.
+- The default ±10 pixel sum uses the independent median sky. Check ±6,
+  ±20, seeing-scaled and shifted apertures, the saved PypeIt sky, a shorter
+  continuum window, quadratic curvature, a fixed absorption template and
+  the fixed 40 Å trial. The local arc scale uses at least three accepted
+  width samples within 350 Å of Hα, otherwise the exposure-wide arc estimate.
+  The 200 narrow-only simulations repeat the grid search with diagonal noise
+  and available off-trace residuals. Injected profiles have nominal template
+  S/N 10. The local 95th percentile is a review threshold. It does not
+  calibrate multiple redshift searches, sky systematics or host identity.
+- A single provisional redshift from another exposure of the same in-slit
+  visit may locate a diagnostic window. The log identifies that input and
+  any conditional or extraction-mask seed. Neither changes the blind search.
+  Missing cores or wings, an uncertain seed and disagreement between repeats
+  prevent a broad-line conclusion. Transient and unresolved host emission
+  at the same position remain degenerate.
+- A separate comparison needs a localized feature at spatial S/N ≥5 within
+  20 pixels, separated by at least one matched aperture width. Geometry
+  uses the plate scale, seeing and neighbouring traces. The paired fit
+  uses two flanking sky bands with a linear model per rectified row, 150
+  shared-sky noise trials and ±2 pixel shifts. Its observed widths measure
+  different positions along the slit. No automatic host subtraction follows.
+- **2D line windows** shows pre-sky and saved-sky cutouts on a common
+  wavelength grid and native spatial profiles with continuum covariance.
+  The weak search keeps up to 12 peaks, 72 seeds and three tentative pairs.
+  Each radius samples the same exposure. Bracketing continua and complete
+  line windows are required for spatial integrals.
+- **Detector, sky and masks** shows the arc-supported region, trace, boxcar
+  edges, cosmic rays and extraction rejections. Six contrast bins test for
+  light on the trace. Wing growth stops at the noise floor or reports a
+  neighbour or detector limit. Sky lags compare the two slit sides in six
+  wavelength intervals. The edge check predicts the first and last lamp
+  IDs after omitting each in turn. Neither check shifts the wavelength scale.
+
+Checked reductions save `sci/<dataset>/reduction-evidence/capture.json` and
+the input masks of each global sky pass, including pre-trace CR flags.
+These are the selections supplied to the fitter, before its internal
+rejection. Older products cannot recover these masks from SKYMODEL.
+
+See `validation.trace_review` in the nightly manifest for hash-addressed
+JSON, NPZ, PDF and 300 dpi JPG evidence. The review-only `Flux2D.fits`
+uses SCIIMG minus SKYMODEL, the exposure's BOX_FLAM / BOX_COUNTS scale
+interpolated at detector wavelengths and flux-conserving bin overlap.
+It retains the saved vacuum velocity frame and diagonal raw variance.
+The builder requires full bin support, agreement with native boxcar flux
+and at least 100 common rectified bins with summed absolute differences
+≤5% of summed absolute reference flux. This checks internal consistency.
+No telluric correction, upload, external validation or coadd scaling is implied.
+
+### Optional trace trials
+
+Use **Trace evidence** to locate the parent JSON and choose a new output
+directory. The example compares two nearby windows and six independent sky
+alternatives on common held-out pixels. It repeats the Hα test for the
+specified rest widths. Supply `--z` to test an explicit topocentric redshift.
+
+```sh
+python scripts/trace_trials.py "$TRACE_JSON" QA/trials/visit-1 \
+  --offset -14 --offset 14 --width 8 --sky --broad 25 --broad 40 --broad 60
+```
+
+Nearby extractions use the saved sky, common valid samples and a local
+linear continuum. Reported EWs are observed-frame Hα+[N II] blend estimates
+in Å, positive for emission, with diagonal errors and continuum covariance.
+Incomplete windows or weak continua withhold the EW. The sky trials use
+40-pixel bands starting 40 or 52 pixels from the median trace and polynomial
+degrees 0–2. None replaces the reduction.
+
+For an exposure that reached global sky fitting, inspect counts even when
+extraction failed. Select one or more DET01 positions or omit `--position`
+to inspect up to five profile peaks. This uses the first capture and a row
+median, with no wavelength or flux calibration.
+
+```sh
+python scripts/trace_trials.py "$CAPTURE_JSON" QA/trials/recovery-1 \
+  --raw ALJl190093.fits --position 249 --width 8
+```
 
 ### Telluric correction
 

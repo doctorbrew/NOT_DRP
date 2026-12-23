@@ -485,6 +485,18 @@ def build(day, root=Path("."), output=None, run=None):
             )
         except Exception as exc:
             issues.append(f"Host line checks unavailable. {exc}")
+    trace_collages = []
+    if any("lines" in f for f in frames.values()):
+        try:
+            if __package__:
+                from .trace_review import nightly as trace_review
+            else:
+                from trace_review import nightly as trace_review
+            validation["trace_review"], trace_collages = trace_review.diagnostics(
+                frames, root, dest, day, issues
+            )
+        except Exception as exc:
+            issues.append(f"Trace checks unavailable. {exc}")
     assets = {}
     telluric_collage = None
     if any(p["extension"] == 1 for p in panels):
@@ -533,6 +545,7 @@ def build(day, root=Path("."), output=None, run=None):
         collages=collages,
         telluric_collage=telluric_collage,
         host_collages=host_collages,
+        trace_collages=trace_collages,
         has_lines=any("lines" in f or "line_error" in f for f in frames.values()),
         responses=responses,
         run=run,

@@ -1,0 +1,41 @@
+{% if f.trace_error is defined %}<details><summary class="warn">Trace review unavailable</summary><p>{{f.trace_error}}</p></details>
+{% elif f.trace_review is defined %}
+{% set tr=f.trace_review.record %}{% set folder=f.trace_review.folder %}{% set b=tr.broad %}
+<details><summary>Hα at the trace · {{b.status|capitalize}}</summary>
+<p>{{b.reason}}{% if tr.seed is not none %} · {{tr.basis}} z = {{'%.5f'|format(tr.seed)}} · {{'Local' if tr.local_arc_samples>=3 else 'Global'}} arc FWHM {{'%.1f'|format(tr.lsf_A)}} Å{% endif %}</p>
+{% if tr.seed is not none %}
+{{plot(folder/'Halpha',f.raw.name+' / Hα at the trace','Narrow Hα + [N II] with an optional broad base')}}
+<p>Full mask · Core, blue and red wing coverage {{'%.0f / %.0f / %.0f%%'|format(100*b.coverage[0],100*b.coverage[1],100*b.coverage[2])}}. Grey bands mark selected sky and telluric exclusions. Gaps mark unavailable samples.</p>
+{% if b.delta_chi2 is defined %}
+<p>Observed narrow FWHM {{'%.1f'|format(b.narrow.observed_narrow_fwhm_A)}} Å{{' (grid edge)' if b.narrow.grid_edge else ''}} · Δχ² {{'%.2f'|format(b.delta_chi2)}} · {{b.simulations.draws}} narrow-only trials · 95th percentile {{'%.2f'|format(b.simulations.null95)}}. Conditional on the seed, aperture and noise model.</p>
+{% endif %}
+<div class="scroll"><table><thead><tr><th>Trial</th><th>Δχ²</th><th>Hα counts, narrow only</th><th>With broad base</th><th>Broad σ grid (rest Å)</th></tr></thead><tbody>
+{% for name,t in tr.broad_trials.items() %}<tr><td>{{name|replace('_',' ')}}</td>
+{% if t.delta_chi2 is defined %}<td>{{'%.2f'|format(t.delta_chi2)}}</td><td>{{'%.0f'|format(t.narrow.counts_Ha_NII6585_broad[0])}}</td><td>{{'%.0f'|format(t.combined.counts_Ha_NII6585_broad[0])}}{{' (grid edge)' if t.combined.grid_edge else ''}}</td><td>{{t.combined.broad_rest_sigma_A or '—'}}</td>
+{% else %}<td colspan="4">{{t.reason}}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+<p>Seeing trial ±{{tr.seeing_radius_px}} px. Trial apertures overlap. A preferred template alone cannot establish broad emission. Intrinsic widths are withheld.</p>
+{% endif %}
+{% if f.trace_review.repeat_check is defined %}<p>Repeat exposures · {{f.trace_review.repeat_check}}</p>{% endif %}
+<p>Trace versus nearby light · {{tr.comparison.reason}}{% if tr.peak_offset_px is defined %} · Peak {{'%+.2f'|format(tr.peak_offset_px)}} px{% endif %}</p>
+{% if tr.comparison.fits is defined %}<p>Observed FWHM {{'%.0f / %.0f'|format(tr.comparison.fits[0].observed_fwhm_kms,tr.comparison.fits[1].observed_fwhm_kms)}} km/s · {{tr.comparison.correlated_noise_trials}} paired trials.</p>{% endif %}
+</details>
+<details><summary>2D line windows · {{tr.weak.features|length}} peaks · {{tr.weak.hypotheses|length}} tentative pairs</summary>
+{% if tr.groups %}{{plot(folder/'Windows',f.raw.name+' / Conditional line windows','Before and after sky subtraction · Spatial profiles')}}
+<p>{{tr.basis}} · Expected positions only. Grey bands show exclusions. Short bars mark continuum samples. Profiles sum the blend after local continuum subtraction.</p>{% endif %}
+{% for h0 in tr.weak.hypotheses %}
+<p>Exploratory z = {{'%.5f'|format(h0.z_hypothesis)}} · {{h0.weak_spatially_coherent_groups|join(' + ')}}. {{h0.warnings[1:]|join(' ')}}</p>
+{% endfor %}
+{% if tr.weak.features %}<div class="scroll"><table><thead><tr><th>Vacuum Å</th><th>Template S/N</th><th>±6 px</th><th>±10 px</th><th>±20 px</th><th>Overlap</th></tr></thead>
+<tbody>{% for g in tr.weak.features %}<tr><td>{{'%.1f'|format(g.wave_vacuum_angstrom)}}</td><td>{{'%.1f'|format(g.template_snr)}}</td>{% for t in g.apertures %}<td>{{'%.1f'|format(t.box_snr) if t.box_snr is not none else '—'}}</td>{% endfor %}<td>{{'Sky / telluric' if g.terrestrial_overlap else '—'}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</details>
+<details><summary>Detector, sky and masks · {{tr.contrast.positive_bins}}/6 trace bins</summary>
+{{plot(folder/'Detector',f.raw.name+' / Detector and sky')}}
+<p>Boxcar ±{{'%.1f'|format(tr.box_radius_px)}} px · Wing growth {{'±%.1f px'|format(tr.growth.radius_pixels) if tr.growth.radius_pixels is defined else tr.growth.reason}} · {{tr.cr_pixels}} CR · {{tr.extract_pixels}} EXTRACT{% if tr.initial_cr_pixels is defined %} · {{tr.initial_cr_pixels}} pre-trace CR{% endif %} · {{tr.sky_passes|string+' sky passes' if tr.sky_passes else 'Global sky input unavailable'}}</p>
+<p>Arc support {{'%.0f–%.0f'|format(tr.arc_range_A[0],tr.arc_range_A[1])}} Å · Flux response {{tr.response_rows}}/{{tr.rows}} rows{% if tr.arc.holdout_predicted_minus_id_A is defined %} · Arc edge holdouts {{'%+.2f / %+.2f'|format(tr.arc.holdout_predicted_minus_id_A[0],tr.arc.holdout_predicted_minus_id_A[1])}} Å{% endif %}</p>
+<p>Left–right sky lag (px) · {% for region in tr.sky_correlation %}{{region.lag_px if region.lag_px is not none else '—'}}{{' / ' if not loop.last else ''}}{% endfor %} · Internal check only.</p>
+{% if tr.companion is defined %}<p>Rectified boxcar difference {{'%.3f%%'|format(100*tr.companion.fractional_L1)}} across {{tr.companion.common_bins}} bins. Exposure calibration only.</p>
+{% elif tr.companion_error is defined %}<p>{{tr.companion_error}}</p>{% endif %}
+<div class="links">{{file(folder/'trace.json','Trace evidence')}}{{file(folder/'trace.npz','Masks, models and profiles')}}{% if tr.companion is defined %}{{file(folder/'Flux2D.fits','QA FITS · Fluxed 2D')}}{% endif %}</div>
+</details>
+{% endif %}

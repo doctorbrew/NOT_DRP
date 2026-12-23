@@ -171,6 +171,8 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% for kind,stem in collages.items() %}{% set topic={'Sky':'Sky line residuals','SlitLoss':'Slit losses at observed peak'}.get(kind,kind+' checks') %}<details data-group="qc"><summary>{{topic}}</summary>{{plot(stem,topic+' · '+day)}}</details>{% endfor %}
 {% for stem in host_collages %}<details data-group="lines qc"><summary>Nightly host emission{% if host_collages|length>1 %} · {{loop.index}}{% endif %}</summary>
 {{plot(stem,'Host lines · '+day)}}</details>{% endfor %}
+{% for stem in trace_collages %}<details data-group="lines qc"><summary>Nightly 2D trace review{% if trace_collages|length>1 %} · {{loop.index}}{% endif %}</summary>
+<div class="links">{{file(stem.with_suffix('.pdf'),'All trace panels · PDF')}}{{file(stem.with_suffix('.jpg'),'300 dpi JPG')}}</div></details>{% endfor %}
 {% if telluric_collage %}<details data-group="telluric qc"><summary>Nightly telluric correction</summary>
 {{plot(telluric_collage,'Telluric correction · '+day)}}</details>{% endif %}
 {% if daily %}<details data-group="spec"><summary>Nightly spectra</summary>{{plot(daily,'Spectra · '+day)}}</details>{% endif %}

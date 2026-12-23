@@ -1,0 +1,169 @@
+"""Version and verify the trace review independently from the host search."""
+
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import numpy as np
+from . import analysis, plots, calibration
+from .analysis import digest
+
+
+def inputs_for(frame, frames, root, code):
+    host = frame["lines"]["record"]
+    inputs = {k: digest(frame[k]) for k in ("raw", "image", "spec")}
+    if any(inputs[k] != host["inputs"][k] for k in ("image", "spec")):
+        raise ValueError("Host parent changed")
+    inputs.update(host=frame["lines"]["summary"]["sha256"], code=code)
+    try:
+        arc = calibration.arc_path(root, frame["image"])
+    except (ValueError, KeyError):
+        arc = Path("missing")
+    if arc.is_file():
+        inputs["arc"] = digest(arc)
+    evidence = frame["image"].parent / "reduction-evidence" / "capture.json"
+    if evidence.exists():
+        inputs["capture"] = digest(evidence)
+        for p in json.loads(evidence.read_text())["passes"]:
+            if (
+                p["raw"] == frame["raw"].name
+                and digest(evidence.parent / p["file"]) != p["sha256"]
+            ):
+                raise ValueError("Reduction evidence changed")
+    # A peer locates a test window only within the same acquisition visit.
+    # A rejected or outside-slit trace never supplies a redshift prior.
+    peers = [
+        f["lines"]["summary"]
+        for f in frames.values()
+        if "lines" in f
+        and f is not frame
+        and f["target"] == frame["target"]
+        and f["visit"]
+        and f["visit"] == frame["visit"]
+        and not f["lines"]["summary"]["placement"]
+        and f["lines"]["summary"]["z"] is not None
+    ]
+    if not host["placement"] and host["spectral"]["z"] is None and len(peers) == 1:
+        inputs.update(peer_z=peers[0]["z"], peer=peers[0]["sha256"])
+    return inputs, arc
+
+
+def key(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def render(frame, frames, root, folder, code):
+    inputs, arc = inputs_for(frame, frames, root, code)
+    dest = folder / (frame["raw"].stem + "_" + key(inputs))
+    if not dest.exists():
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            stage = Path(temp) / "review"
+            stage.mkdir()
+            r, s = analysis.measure(frame, stage, inputs, arc)
+            (stage / "trace.json").write_text(
+                json.dumps(r, allow_nan=False, indent=2, default=lambda v: v.item())
+            )
+            path = stage / "trace.npz"
+            np.savez_compressed(path, **s)
+            plots.save([(r, path)], stage)
+            if inputs_for(frame, frames, root, code)[0] != inputs:
+                raise ValueError("Inputs changed during trace review")
+            hashes = {p.name: digest(p) for p in stage.iterdir()}
+            (stage / "hashes.json").write_text(json.dumps(hashes))
+            try:
+                stage.rename(dest)
+            except OSError:
+                if not dest.is_dir():
+                    raise
+    hashes = json.loads((dest / "hashes.json").read_text())
+    r = json.loads((dest / "trace.json").read_text())
+    names = ["trace.json", "trace.npz"] + [
+        n + suffix for n, _, _ in plots.panels(r) for suffix in (".pdf", ".jpg")
+    ]
+    if "companion" in r:
+        names.append("Flux2D.fits")
+    if r["inputs"] != inputs or any(digest(dest / n) != hashes.get(n) for n in names):
+        raise ValueError("Saved trace evidence changed")
+    frame["trace_review"] = dict(folder=dest, record=r)
+    return dict(
+        status=r["broad"]["status"],
+        reason=r["broad"]["reason"],
+        placement=r["placement"],
+        seed=r["seed"],
+        basis=r["basis"],
+        delta_chi2=r["broad"].get("delta_chi2"),
+        comparison=r["comparison"]["reason"],
+        positive_bins=r["contrast"]["positive_bins"],
+        weak_pairs=len(r["weak"]["hypotheses"]),
+        accepted_redshift=None,
+        accepted_broad=None,
+        evidence=str(dest / "trace.json"),
+        sha256=hashes["trace.json"],
+    ), (r, dest / "trace.npz")
+
+
+def diagnostics(frames, root, dest, day, issues):
+    folder = dest / "trace-review"
+    folder.mkdir(exist_ok=True, parents=True)
+    sources = [*sorted(Path(__file__).parent.glob("*.py")), Path(calibration.__file__)]
+    code = key([digest(p) for p in sources])
+    reports = {}
+    items = []
+    for name, f in frames.items():
+        if "lines" not in f:
+            continue
+        try:
+            reports[name], item = render(f, frames, root, folder, code)
+            items.append(item)
+        except Exception as exc:
+            f["trace_error"] = str(exc)
+            reports[name] = dict(status="unavailable", reason=str(exc))
+            issues.append(f"{name} · Trace review unavailable. {exc}")
+    # Do not pool conflicting exposure evidence into a single source claim.
+    for name, report in reports.items():
+        f = frames[name]
+        if "trace_review" not in f:
+            continue
+        peers = [
+            q
+            for key, q in reports.items()
+            if key != name
+            and f["visit"]
+            and f["visit"] == frames[key]["visit"]
+            and "seed" in q
+        ]
+        if peers:
+            mismatch = any(
+                q["status"] != report["status"]
+                or (
+                    q["seed"] is not None
+                    and report["seed"] is not None
+                    and abs(q["seed"] - report["seed"]) > 0.0015
+                )
+                for q in peers
+            )
+            report["repeat_check"] = (
+                "inconclusive"
+                if mismatch or report["status"] == "inconclusive"
+                else "consistent local tests"
+            )
+            f["trace_review"]["repeat_check"] = report["repeat_check"]
+    collages = []
+    for i in range(0, len(items), 4):
+        chunk = items[i : i + 4]
+        stem = folder / f"TraceReview_{day}_{key([p.parent.name for _,p in chunk])}"
+        try:
+            paths = [stem.with_suffix(s) for s in (".pdf", ".jpg")]
+            manifest = stem.with_suffix(".json")
+            if not manifest.exists():
+                with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                    plots.save(chunk, Path(tmp) / stem.name, day)
+                    for path in paths:
+                        (Path(tmp) / path.name).replace(path)
+                    manifest.write_text(json.dumps([digest(p) for p in paths]))
+            if json.loads(manifest.read_text()) != [digest(p) for p in paths]:
+                raise ValueError("Collage changed")
+            collages.append(stem)
+        except Exception as exc:
+            issues.append(f"Trace collage unavailable. {exc}")
+    return reports, collages

@@ -9,7 +9,7 @@ from astropy.io import fits
 from scipy.special import betaln
 
 
-def fit_rows(x, counts, weight, fwhm, beta, host_width, offset=0.0):
+def fit_rows(x, counts, weight, fwhm, beta, host_width, offset=0.0, *, degree=1, covariance=False):
     """Fit a unit-integral Moffat PSF, extended Gaussian and residual sky plane per row.
 
     x is distance along the slit from the supplied trace, in detector pixels.
@@ -28,7 +28,10 @@ def fit_rows(x, counts, weight, fwhm, beta, host_width, offset=0.0):
     # Normalize over the full line, not just the unmasked pixels.
     psf = (1 + ((x - offset) / alpha) ** 2) ** (-beta) / (alpha * np.exp(betaln(0.5, beta - 0.5)))
     host = np.exp(-4 * np.log(2) * (x / host_width) ** 2)
-    design = np.stack((psf, host, np.ones_like(x), x / host_width), axis=-1)
+    if degree not in (0, 1, 2):
+        raise ValueError('Unsupported background degree')
+    design = np.stack([psf, host] + [(x / host_width)**j for j in range(degree + 1)], axis=-1)
+    npar = design.shape[-1]
     good = np.isfinite(counts) & np.isfinite(weight) & (weight > 0) & np.isfinite(x)
     w = np.where(good, weight, 0.0)
     y = np.where(good, counts, 0.0)
@@ -40,11 +43,12 @@ def fit_rows(x, counts, weight, fwhm, beta, host_width, offset=0.0):
         & (np.sum(np.where(good, psf, 0.0), axis=1) > 0.65)
         & (np.linalg.cond(normal) < 1e8)
     )
-    cov = np.linalg.inv(np.where(valid[:, None, None], normal, np.eye(4)))
+    cov = np.linalg.inv(np.where(valid[:, None, None], normal, np.eye(npar)))
     pars = cov @ (transpose @ y[..., None])
     residual = y - (design @ pars)[..., 0]
-    chi2 = (w * residual**2).sum(1) / np.maximum(good.sum(1) - 4, 1)
-    return pars[:, 0, 0], cov[:, 0, 0], chi2, valid, pars[:, 1:, 0]
+    chi2 = (w * residual**2).sum(1) / np.maximum(good.sum(1) - npar, 1)
+    result = (pars[:, 0, 0], cov[:, 0, 0], chi2, valid, pars[:, 1:, 0])
+    return (*result, cov) if covariance else result
 
 
 def extract(spec1d, spec2d, trace, fwhm, beta=3.4, host_width=32.0, offset=0.0):
@@ -121,9 +125,13 @@ def extract(spec1d, spec2d, trace, fwhm, beta=3.4, host_width=32.0, offset=0.0):
             ('EXTENDED', 1, 1.25, 0),
             ('LEFT', 1, 1, -1),
             ('RIGHT', 1, 1, 1),
+            ('CONSTANT', 1, 1, 0),
+            ('QUADRATIC', 1, 1, 0),
         ]:
-            amp, var, chi2, ok, nuisance = fit_rows(
-                x, image_counts, w, width * scale, beta, host_width * size, offset + shift
+            degree = {'CONSTANT': 0, 'QUADRATIC': 2}.get(label, 1)
+            amp, var, chi2, ok, nuisance, cov = fit_rows(
+                x, image_counts, w, width * scale, beta, host_width * size, offset + shift,
+                degree=degree, covariance=True
             )
             var = var * response**2
             val = amp * response
@@ -144,8 +152,13 @@ def extract(spec1d, spec2d, trace, fwhm, beta=3.4, host_width=32.0, offset=0.0):
                 fits.Column(name='chi2red', format='D', array=np.where(ok, chi2, np.nan)),
             ]
             # Nuisance coefficients are native counts per spatial pixel, not slit-integrated flux.
-            for j, key in enumerate(('host_peak', 'sky_intercept', 'sky_gradient')):
-                values = nuisance[:, j] / (host_width * size if j == 2 else 1.0)
+            # Propagate units for the mixed flux / native-count covariance.
+            cols.extend([
+                fits.Column(name='host_peak_var', format='D', array=np.where(ok, cov[:, 1, 1], np.nan)),
+                fits.Column(name='point_host_cov', format='D', array=np.where(ok, cov[:, 0, 1] * response, np.nan)),
+            ])
+            for j, key in enumerate(('host_peak', 'sky_intercept', 'sky_gradient', 'sky_quadratic')[:degree + 2]):
+                values = nuisance[:, j] / (host_width * size)**max(0, j-1)
                 cols.append(fits.Column(name=key, format='D', array=np.where(ok, values, np.nan)))
             table = fits.BinTableHDU.from_columns(cols, name=label)
             table.header['FITRAD'] = (32, 'Fit half-width in spatial pixels')
@@ -153,6 +166,15 @@ def extract(spec1d, spec2d, trace, fwhm, beta=3.4, host_width=32.0, offset=0.0):
             table.header['PSFFWHM'] = fwhm * scale
             table.header['PSFOFF'] = offset + shift
             table.header['HOSTFWHM'] = host_width * size
+            table.header['BGDEG'] = degree
+            if label == 'POINT':
+                # Inject a different PSF into the actual image. Difference from
+                # the original fit isolates profile mismatch at fixed weights.
+                for stretch in (0.85, 1.0, 1.15):
+                    alpha = width[:, None]*stretch/(2*np.sqrt(2**(1/beta)-1))
+                    add = (1+((x-offset)/alpha)**2)**(-beta)/(alpha*np.exp(betaln(.5,beta-.5)))
+                    recovered = fit_rows(x, image_counts+1000*add, w, width, beta, host_width, offset)[0]
+                    table.header[f'INJ{round(stretch*100)}'] = float(np.median((recovered-amp)[ok])/1000)
             product.append(table)
         product.append(
             fits.BinTableHDU.from_columns(

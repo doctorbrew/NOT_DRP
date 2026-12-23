@@ -79,7 +79,7 @@ checks** to see its diagnostics. Expand the arrows for methods and file details.
 | Acquisition | Compare the survey, open and through-slit images. Check the Fink median and catalogue position against the slit edges. |
 | Spectra | Compare each exposure with the coadd and check synthetic g and r magnitudes against public ZTF photometry. |
 | Telluric | Inspect the [atmospheric correction](docs/nightly_log.md#telluric-correction), transmission and O₂ and H₂O residuals per coadd. |
-| Host lines | Review the [blind 2D emission-line search](docs/nightly_log.md#host-lines), provisional redshifts, spatial profiles and experimental point-source spectra. |
+| Host lines | Review [host candidates](docs/nightly_log.md#host-lines), [Hα at the trace](docs/nightly_log.md#trace-review), spatial profiles, sky masks and fluxed 2D checks. |
 | Extraction | Inspect the 2D spectrum before and after sky subtraction. Check trace positions, S/N, widths and coadd membership. |
 | QC | Inspect sky line residuals, boxcar versus optimal fluxes and [slit losses](docs/nightly_log.md#slit-losses-at-the-observed-peak). The model uses the observed peak and leaves the spectrum unchanged. |
 | Calibrations | Review the standard, zeropoints, response curve and throughput. Check FITS history for the response used. |
