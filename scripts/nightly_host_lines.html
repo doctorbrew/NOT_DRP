@@ -13,6 +13,7 @@
 {% if r.display=='trial' %}<p class="warn">Extraction mask trial · Diagnostic only</p>{% endif %}
 {{plot(h.figure,f.target+' / '+f.raw.name+' / Host emission','2D line search · '+q.trace)}}
 <details><summary>Line fits and spatial origin</summary>
+{% if r.preview is defined %}<p>Native ±{{r.preview.radius_px|int}} px · {{r.preview.full_mask}} clean rows · {{r.preview.extract_only}} grey EXTRACT-only rows · {{r.preview.missing}} gaps. The model uses rectified fit samples. Native rows are for display only.</p>{% endif %}
 <p>Full mask · {{q.trace}} · ±{{r.spectral.aperture_search.selected_radius_pixels|int}} px · Arc FWHM {{'%.1f'|format(r.arc_fwhm_A)}} Å · RMS {{'%.3f'|format(r.arc_rms_px)}} px</p>
 {% if q.z is not none %}
 <p>Topocentric vacuum z = {{'%.6f ± %.6f'|format(q.z,q.z_error)}} · {{q.groups|join(', ')}} · {{q.origin|replace('_',' ')}}</p>

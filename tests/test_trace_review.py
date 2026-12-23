@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 import numpy as np
+from jinja2 import Environment, StrictUndefined
 
 from scripts import host_extract, trace_trials
 from scripts.trace_review import (
@@ -14,7 +15,9 @@ from scripts.trace_review import (
     geometry,
     halpha,
     pixel_edges,
+    plots,
     review,
+    search,
 )
 from scripts.trace_review.analysis import captured, digest
 
@@ -81,12 +84,47 @@ class BroadTest(unittest.TestCase):
         y = blend(w, 0.06370, broad=1300)
         r, s = halpha.compare(w, y, np.ones_like(w), 0.06370, 16.0, draws=12)
         self.assertEqual(r["reason"], "Incomplete wing coverage")
+        self.assertEqual(halpha.explain(r), "Blue wing masked by O₂ B")
+        self.assertEqual(
+            r["windows"]["blue"]["oxygen_b"], r["windows"]["blue"]["total"]
+        )
         self.assertEqual(r["status"], "inconclusive")
         self.assertFalse(s["used"][(w > 6850) & (w < 6960)].any())
         y[abs(w - 6564.61 * 1.06370) < 15] = np.nan
         r, s = halpha.compare(w, y, np.ones_like(w), 0.06370, 16.0)
         self.assertNotIn("combined", s)
         self.assertNotIn("delta_chi2", r)
+        self.assertEqual(halpha.explain(r), "No complete core samples")
+        self.assertEqual(r["windows"]["core"]["used"], 0)
+
+    def test_fixed_width_sensitivity_and_panel_selection(self):
+        w = np.arange(6900.0, 7650.0, 3.5)
+        y = blend(w, 0.11, broad=1600)
+        r, s = halpha.compare(w, y, np.ones_like(w), 0.11, 16, widths=(40.0,))
+        np.testing.assert_allclose(
+            r["combined"]["counts_Ha_NII6585_broad"], [1000, 450, 1600]
+        )
+        np.testing.assert_array_equal(np.isfinite(s["combined"]), s["used"])
+        q = dict(
+            seed=0.11,
+            groups=[],
+            comparison={},
+            slit=dict(slices=[{}]),
+            broad_trials={"fixed40": {}},
+        )
+
+        def names():
+            return [name for name, _, _ in plots.panels(q)]
+
+        self.assertEqual(names(), ["Detector", "Halpha", "Slit"])
+        q["broad_trials"]["EXTRACT_fixed40"] = r
+        self.assertIn("Sensitivity", names())
+        q["comparison"]["fits"] = [{}, {}]
+        self.assertIn("Pair", names())
+        self.assertEqual(
+            [name for name, _, _ in plots.panels(dict(seed=None, groups=[]))],
+            ["Detector"],
+        )
 
     def test_profile_covariance_and_polynomial_background(self):
         x = np.tile(np.arange(-32.0, 33.0), (3, 1))
@@ -107,6 +145,100 @@ class BroadTest(unittest.TestCase):
 
 
 class SpatialTest(unittest.TestCase):
+    def test_log_matches_generated_panels_with_and_without_pair(self):
+        template = Environment(undefined=StrictUndefined).from_string(
+            (
+                Path(__file__).parents[1] / "scripts/nightly_trace_review.html"
+            ).read_text()
+        )
+        r = dict(
+            seed=None,
+            broad=dict(reason="No conditional redshift"),
+            comparison=dict(reason="No full-mask Hα hypothesis"),
+            groups=[],
+            weak=dict(features=[], hypotheses=[]),
+            contrast=dict(positive_bins=6),
+            box_radius_px=10,
+            growth=dict(reason="Unavailable"),
+            cr_pixels=0,
+            extract_pixels=0,
+            sky_passes=0,
+            arc_range_A=[4000, 8500],
+            arc={},
+            response_rows=0,
+            rows=100,
+            sky_correlation=[],
+        )
+
+        def render():
+            assets = []
+            html = template.render(
+                f=dict(
+                    raw=Path("A.fits"), trace_review=dict(record=r, folder=Path("QA"))
+                ),
+                file=lambda *args: "",
+                plot=lambda path, *args: assets.append(path.name) or "",
+            )
+            self.assertCountEqual(assets, [n for n, _, _ in plots.panels(r)])
+            return html
+
+        self.assertIn("No conditional redshift", render())
+        e = two_traces()
+        w = e["wave_vacuum"]
+        b, _ = halpha.compare(w, blend(w, 0.11), np.ones_like(w), 0.11, 16, draws=5)
+        fixed, _ = halpha.compare(
+            w, blend(w, 0.11), np.ones_like(w), 0.11, 16, widths=(40.0,)
+        )
+        geom = dict(
+            apertures_detector_half_open=[[95, 103], [109, 117]],
+            sky_bands_detector_half_open=[[30, 60], [150, 180]],
+            peak_detector=112,
+            trace_detector=98.5,
+        )
+        pair = comparison.compare_selected(e, geom, 0.11, 16, trials=12)[0]
+        r.update(
+            seed=0.11,
+            basis="Provisional system",
+            local_arc_samples=3,
+            lsf_A=16,
+            broad=b,
+            broad_trials=dict(nominal=b, fixed40=fixed),
+            comparison=dict(pair, geometry=geom, reason="Conditional observed widths"),
+            seeing_radius_px=8,
+            slit=dict(slices=[], reason="No usable Hα window"),
+        )
+        html = render()
+        self.assertIn("12 paired trials", html)
+        self.assertIn("Shift +2 px", html)
+        self.assertIn("Broad-base sensitivity", html)
+
+    def test_weaker_separate_peak_with_brighter_trace(self):
+        e = two_traces()
+        e["aperture_radius_pixels"] = 20
+        x = e["spatial_pixel"]
+        shape = np.exp(-0.5 * ((x - 99) / 1.5) ** 2) + 0.4 * np.exp(
+            -0.5 * ((x - 112) / 1.5) ** 2
+        )
+        e["rectified_sky_subtracted"] = blend(e["wave_vacuum"], 0.11)[:, None] * shape
+        solution = dict(
+            groups=[
+                dict(group="Halpha_NII", observed_vacuum_angstrom=halpha.REST * 1.11)
+            ],
+            consistent_groups=["Halpha_NII"],
+        )
+
+        def select():
+            spatial = search.spatial_line_check(e, solution, 16, secondary=True)
+            self.assertEqual(spatial["groups"][0]["peak_spatial_pixel"], 99)
+            return comparison.choose_geometry(
+                e, dict(spatial=spatial, z_halpha_hypothesis=0.11)
+            )
+
+        self.assertEqual(select()["peak_detector"], 112)
+        e["rectified_sky_subtracted"][:, 105] = np.nan
+        with self.assertRaisesRegex(ValueError, "No distinct"):
+            select()
+
     def test_pair_and_correlated_trials(self):
         e = two_traces()
         row = dict(

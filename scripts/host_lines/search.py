@@ -391,7 +391,7 @@ def measure_redshift(wave, flux, error, *, fwhm, zmin=-0.003, zmax=1.0):
     )
 
 
-def spatial_line_check(extracted, solution, fwhm):
+def spatial_line_check(extracted, solution, fwhm, *, secondary=False):
     """Check whether at least two line groups share localized spatial emission."""
     wave = extracted["wave_vacuum"]
     image = extracted["rectified_sky_subtracted"]
@@ -466,6 +466,31 @@ def spatial_line_check(extracted, solution, fwhm):
                 line_profile=np.where(np.isfinite(profile), profile, 0).tolist(),
             )
         )
+        if secondary:
+            # A bright on-trace maximum can hide a weaker, separated knot.
+            # Require a resolved dip and a complete seven-column support.
+            # This shortlist never enters the redshift or association test.
+            peaks, props = find_peaks(smooth, prominence=0)
+            choices = []
+            for idx, prom in zip(peaks, props["prominences"]):
+                if idx == peak or not valid[idx] or smooth[idx] <= 0:
+                    continue
+                support = valid & (abs(x - x[idx]) <= 3)
+                between = (x - min(x[idx], x[peak]) >= 0) & (x <= max(x[idx], x[peak]))
+                if support.sum() != 7 or not valid[between].all():
+                    continue
+                if prom < max(
+                    0.3 * smooth[idx], 3 * np.sqrt(variance[idx] + baseline_var)
+                ):
+                    continue
+                score = profile[support].sum() / np.sqrt(
+                    variance[support].sum() + 49 * baseline_var
+                )
+                if score >= 5:
+                    choices.append(
+                        dict(peak_spatial_pixel=float(x[idx]), snr=float(score))
+                    )
+            records[-1]["secondary"] = choices
     strong = [r for r in records if r["snr"] >= 5]
     clusters = [
         [

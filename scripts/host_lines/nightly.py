@@ -174,6 +174,7 @@ def diagnostics(frames, dest, day, issues):
         *sorted(Path(__file__).parent.glob("*.py")),
         Path(host_extract.__file__),
         Path(__file__).parents[1] / "plot_style.py",
+        Path(__file__).parents[1] / "trace_review" / "display.py",
     ]
     code = hashlib.sha256(b"".join(p.read_bytes() for p in sources)).hexdigest()
     reports = {}

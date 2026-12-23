@@ -30,7 +30,7 @@ def compare(
     absorption=False,
     draws=0,
     seed=19093,
-    residuals=None
+    residuals=None,
 ):
     """Gaussian arc proxy convolved in quadrature. Widths are rest sigma in A."""
     w, y, error = map(np.asarray, (w, y, error))
@@ -56,7 +56,18 @@ def compare(
     side = [int(np.sum(keep & (d * s > 95))) for s in (-1, 1)]
     regions = [abs(d) <= lsf / 2] + [(d * s > 38) & (d * s < 95) for s in (-1, 1)]
     coverage = [float(np.sum(keep & m) / max(1, np.sum(m))) for m in regions]
+    windows = {}
+    clear = clear_sky(w)
+    for name, mask in zip(("core", "blue", "red"), regions):
+        windows[name] = dict(
+            total=int(mask.sum()),
+            used=int((keep & mask).sum()),
+            terrestrial=int((~clear & mask).sum()),
+            missing=int((clear & mask & ~(np.isfinite(y + error) & (error > 0))).sum()),
+            oxygen_b=int((mask & ~clear & (w > 6850) & (w < 6960)).sum()),
+        )
     out = dict(
+        windows=windows,
         status="inconclusive",
         z_seed=float(z),
         lsf_fwhm_A=lsf,
@@ -212,3 +223,31 @@ def compare(
             )
             out["reason"] = "Conditional local comparison"
     return out, samples
+
+
+def explain(test):
+    """Distinguish a withheld fit from a masked wing or a conditional result."""
+    if test["status"] != "inconclusive":
+        return test["status"].capitalize()
+    core = test["windows"]["core"]
+    if not core["total"]:
+        return "Core outside wavelength coverage"
+    if not core["used"] and core["missing"] == core["total"]:
+        return "No complete core samples"
+    for name, window in test["windows"].items():
+        if window["total"] and window["terrestrial"] == window["total"]:
+            region = {"blue": "Blue wing", "red": "Red wing", "core": "Core"}[name]
+            kind = (
+                "O₂ B"
+                if window["oxygen_b"] == window["total"]
+                else "sky / telluric bands"
+            )
+            return f"{region} masked by {kind}"
+    if test["coverage"][0] < 0.75:
+        return "Incomplete core"
+    if test["reason"] == "Conditional line identity and LSF":
+        if any(test[name]["grid_edge"] for name in ("narrow", "combined")):
+            return "Fit at grid boundary"
+        if test["narrow"]["counts_Ha_NII6585_broad"][0] <= 0:
+            return "No narrow Hα component"
+    return test["reason"]

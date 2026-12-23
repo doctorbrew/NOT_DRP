@@ -6,6 +6,11 @@ from astropy.io import fits
 from . import search_trace_lines
 from .origin import analyze_origin
 
+if __package__ == "host_lines":
+    from trace_review.display import aperture_preview
+else:
+    from ..trace_review.display import aperture_preview
+
 
 def detector(spec, image, trace):
     with fits.open(spec) as one, fits.open(image) as two:
@@ -164,6 +169,17 @@ def measure(spec, image, trace):
             show = test
             record["display"] = "trial"
     samples.update({k: display[k] for k in ("wave_vacuum", "counts", "sigma", "trace")})
+    radius = display["aperture_radius_pixels"]
+    preview = aperture_preview(
+        arrays, extracted, radius, extract_bit=record["extract_bit"]
+    )
+    samples.update({"preview_" + key: value for key, value in preview.items()})
+    record["preview"] = dict(
+        radius_px=radius,
+        full_mask=int(preview["full_mask"].sum()),
+        extract_only=int(preview["extract_only"].sum()),
+        missing=int((~preview["native"]).sum()),
+    )
     mid = int(round(np.median(display["trace"])))
     cols = slice(mid - 30, mid + 31)
     samples["image"] = display["rectified_sky_subtracted"][:, cols]

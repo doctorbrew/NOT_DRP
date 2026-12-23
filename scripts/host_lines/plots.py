@@ -30,7 +30,12 @@ def draw(fig, slot, r, a):
         centers = []
         center = w[np.nanargmax(y / e)] if np.isfinite(y / e).any() else np.median(w)
     lo, hi = max(w[0], center - 125), min(w[-1], center + 125)
-    full.plot(w, y, lw=1, color=BLUE)
+    # Native rows are a visual context layer only. Keep the actual fit
+    # samples and the model on the original rectified grid.
+    native = a["preview_counts"]
+    good = a["preview_full_mask"]
+    full.plot(w, native, lw=1, color=".55")
+    full.plot(w, np.where(good, native, np.nan), lw=1, color=BLUE, marker=".", ms=2)
     full.axvspan(lo, hi, color=RED, alpha=0.11)
     for x1, x2 in TERRESTRIAL_WINDOWS:
         full.axvspan(x1, x2, color=".6", alpha=0.2)
@@ -59,26 +64,32 @@ def draw(fig, slot, r, a):
     image.set_ylim(-25, 25)
     image.set_ylabel("Spatial offset (px)")
     image.set_title("2D counts and trace")
-    if r["display"] == "trial":
-        # Compare identical aperture sizes. Missing masked samples stay gaps.
-        radius = int(
-            r["mask_trial"]["spectral"]["aperture_search"]["selected_radius_pixels"]
+    fit.plot(x, native[use], color=".55", lw=1.5)
+    fit.plot(
+        x,
+        np.where(good, native, np.nan)[use],
+        color=BLUE,
+        marker=".",
+        ms=5,
+        lw=1.6,
+        label="Native",
+    )
+    trial = a["preview_extract_only"] & use
+    if trial.any() or a["preview_extract_only"].any():
+        fit.plot(
+            w[trial],
+            native[trial],
+            ls="",
+            marker="o",
+            ms=5,
+            mfc="white",
+            mec=".4",
+            label="EXTRACT only",
         )
-        key = f"primary_{radius}_counts"
-        if key in a:
-            fit.plot(
-                x,
-                a[key][use],
-                color=".25",
-                lw=1.4,
-                ls="--",
-                label="Full mask",
-                zorder=4,
-            )
-    fit.plot(x, y[use], color=BLUE, lw=1.7, label="Aperture counts")
-    fit.fill_between(x, (y - e)[use], (y + e)[use], color=BLUE, alpha=0.17)
     if g:
-        fit.plot(g["wave"], g["model"], color=RED, lw=2, label="Line model")
+        model = np.full_like(w, np.nan)
+        model[np.searchsorted(w, g["wave"])] = g["model"]
+        fit.plot(x, model[use], color=RED, marker=".", ms=5, lw=2, label="Line model")
         title = g["group"].replace("Halpha_NII", r"H$\alpha$ + [N II]")
         if not g.get("passed", True):
             title += " (rejected)"
@@ -128,7 +139,9 @@ def draw(fig, slot, r, a):
             )
             norm = np.nanmax(abs(z))
             if norm > 0:
-                profile.plot(offset, z / norm, color=col, label=name, lw=1.7)
+                profile.plot(
+                    offset, z / norm, color=col, label=name, lw=1.7, marker=".", ms=4
+                )
     if not profile.lines:
         profile.text(
             0.5, 0.5, "Insufficient coverage", transform=profile.transAxes, ha="center"
@@ -138,7 +151,7 @@ def draw(fig, slot, r, a):
     profile.set_xlabel("Spatial offset (px)")
     profile.set_ylabel("Scaled counts")
     set_plotparams(profile, xticks=(10, 2), yticks=(0.5, 0.1))
-    trial = "Extraction mask trial" if r["display"] == "trial" else "Full mask"
+    trial = "EXTRACT trial fit" if r["display"] == "trial" else "Full-mask fit"
     title = " / ".join(filter(None, [r["target"], r["raw"], r["placement"], trial]))
     handles = [
         l

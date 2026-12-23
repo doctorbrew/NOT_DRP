@@ -147,8 +147,25 @@ def profile(ax, s, group, mode, band, color, ls="-"):
     x = s[group + "_offset"]
     err = np.sqrt(s[prefix + "_profile_variance"])
     if np.isfinite(y).any():
-        ax.plot(x, y, color=color, lw=1.6, ls=ls)
+        ax.plot(x, y, color=color, lw=1.6, ls=ls, marker=".", ms=6)
         ax.fill_between(x, y - err, y + err, color=color, alpha=0.16)
+
+
+def native(ax, s, w, use, radius, color, label_text=None):
+    """Measured detector rows, with open points for extraction rejections."""
+    key = f"r{radius}_preview_"
+    y = s[key + "counts"]
+    trial = use & s[key + "extract_only"]
+    ax.plot(w[use], y[use], color=color, lw=1.5, label=label_text, marker=".", ms=3)
+    ax.plot(w[trial], y[trial], ls="", marker="o", ms=5, mfc="white", mec=color)
+
+
+def line_axis(ax, r, half=235):
+    center = 6564.61 * (1 + r["seed"])
+    for c in [6549.86, 6564.61, 6585.27]:
+        ax.axvline(c * (1 + r["seed"]), color=".4", ls=":", lw=1.2)
+    bands(ax, center - half, center + half)
+    set_plotparams(ax, xticks=(100, 20) if half > 150 else (50, 10), yticks=None)
 
 
 def shapes(fig, slot, r, s):
@@ -165,6 +182,9 @@ def shapes(fig, slot, r, s):
             COLORS, ("Narrow / core", "With broad term", "Blue wing", "Red wing")
         )
     ]
+    handles.append(
+        Line2D([], [], color=".35", marker="o", mfc="white", label="EXTRACT only")
+    )
     heading(fig, grid[0, :], r, handles, title)
     for i in range(2):
         ax = fig.add_subplot(grid[i + 1, :2])
@@ -172,24 +192,47 @@ def shapes(fig, slot, r, s):
             if k not in s:
                 continue
             val = s[k if i == 0 else k + "_residual"]
-            ax.plot(w, val, color=COLORS[j], lw=3 - j, ls=["-", "--"][j])
+            ax.plot(
+                w,
+                val,
+                color=COLORS[j],
+                lw=3 - j,
+                ls=["-", "--"][j] if not i else "",
+                marker="o" if i and not j else ".",
+                mfc="none" if i and not j else COLORS[j],
+                ms=7 if i and not j else 5,
+                zorder=4,
+            )
         if i == 0:
             y = s["r10_counts"]
             err = s["r10_sigma"]
-            use = abs(w - center) < 240
-            ax.plot(w[use], y[use], color=".23", lw=1.2, zorder=1)
-            ax.fill_between(
-                w[use], (y - err)[use], (y + err)[use], color=".45", alpha=0.2, zorder=0
-            )
+            native(ax, s, w, abs(w - center) < 240, 10, ".4")
+            use = s["used"]
+            ax.errorbar(w[use], y[use], yerr=err[use], fmt=".", color=".18", lw=1, ms=6)
             ax.set_ylabel("Counts / pixel")
-            ax.set_title(r"Full mask / $\pm10$ px / " + r["broad"]["reason"])
+            ax.set_title(
+                r"Native $\pm10$ px / full-mask test / "
+                + r["broad"]["summary"].replace("₂", "2").replace("α", r"$\alpha$")
+            )
             ax.tick_params(labelbottom=False)
         else:
-            ax.set_ylabel(r"Residual / $\sigma$")
             ax.set_xlabel(VAC)
             if "narrow" not in s:
-                ax.text(0.5, 0.72, "Fit withheld", ha="center", transform=ax.transAxes)
-            ax.axhline(0, color=".55", lw=0.8)
+                ax.step(w, s["r10_aperture_pixels"], where="mid", color=".22", lw=1.5)
+                ax.step(
+                    w,
+                    s["r10_expected_aperture_pixels"],
+                    where="mid",
+                    color=".45",
+                    ls="--",
+                    lw=1.5,
+                )
+                ax.set_ylim(0, np.max(s["r10_expected_aperture_pixels"]) + 2)
+                ax.set_ylabel("Valid pixels")
+                ax.set_title("Fit withheld / complete aperture required (dashed)")
+            else:
+                ax.set_ylabel(r"Residual / $\sigma$")
+                ax.axhline(0, color=".55", lw=0.8)
         for c in [6549.86, 6564.61, 6585.27]:
             ax.axvline(c * (1 + r["seed"]), color=".4", ls=":", lw=1.2)
         bands(ax, lo, hi)
@@ -223,12 +266,243 @@ def shapes(fig, slot, r, s):
     ax = fig.add_subplot(grid[2, 2])
     for k, color in zip((6, 10, 20), COLORS):
         use = abs(w - center) < 105
-        ax.plot(w[use], s[f"r{k}_counts"][use], color=color, lw=1.6, label=rf"$\pm{k}$")
+        native(ax, s, w, use, k, color, rf"$\pm{k}$")
     ax.set_ylabel("Counts / pixel")
     ax.set_xlabel(VAC)
     bands(ax, center - 105, center + 105)
     set_plotparams(ax, xticks=(50, 10), yticks=None)
     styled_legend(ax, ncol=3, loc="lower center", bbox_to_anchor=(0.5, 1.01))
+
+
+def sensitivity(fig, slot, r, s):
+    tests = r["broad_trials"]
+    relaxed = "combined" not in tests["fixed40"]
+    key = "EXTRACT_fixed40_" if relaxed else "fixed40_"
+    scope = "EXTRACT-only trial" if relaxed else "Full mask"
+    grid = slot.subgridspec(3, 2, height_ratios=[0.8, 2, 1.35], width_ratios=[1.55, 1])
+    handles = [
+        Line2D([], [], color=BLUE, label="Narrow only"),
+        Line2D([], [], color=RED, ls="--", label="Broad allowed"),
+        Line2D([], [], color=".2", ls="", marker="o", label=HA + " change"),
+        Line2D(
+            [],
+            [],
+            color=".2",
+            ls="",
+            marker="s",
+            mfc="white",
+            label="[N II] 6585 change",
+        ),
+    ]
+    heading(fig, grid[0, :], r, handles, scope + r" / fixed rest $\sigma=40$ \AA")
+    w = s["w"]
+    use = s[key + "used"]
+    data = "trial_" if relaxed else "r10_"
+    for j in range(2):
+        ax = fig.add_subplot(grid[j + 1, 0])
+        if j == 0:
+            ax.errorbar(
+                w[use],
+                s[data + "counts"][use],
+                yerr=s[data + "sigma"][use],
+                fmt=".",
+                color=".3",
+                lw=1,
+            )
+            ax.set_ylabel("Counts / pixel")
+            ax.set_title(r"Identical fitted pixels / $\pm10$ px")
+            ax.tick_params(labelbottom=False)
+        else:
+            ax.axhline(0, color=".5", lw=1)
+            ax.set_ylabel(r"Residual / $\sigma$")
+            ax.set_xlabel(VAC)
+        for name, c, ls, lw in [("narrow", BLUE, "-", 3), ("combined", RED, "--", 2)]:
+            ax.plot(
+                w,
+                s[key + name + ("_residual" if j else "")],
+                color=c,
+                marker="o" if j and name == "narrow" else ".",
+                mfc="none" if j and name == "narrow" else c,
+                ms=7 if j and name == "narrow" else 5,
+                ls=ls if not j else "",
+                lw=lw,
+            )
+        line_axis(ax, r)
+    ax = fig.add_subplot(grid[1:, 1])
+    ax.axvline(0, color=".6", ls="--")
+    rows = [
+        (name, t)
+        for name, t in tests.items()
+        if "combined" in t and name.startswith("EXTRACT") == relaxed
+    ]
+    labels = []
+    for i, (name, t) in enumerate(rows):
+        short = {
+            "EXTRACT_only": "Width grid",
+            "EXTRACT_fixed40": "Fixed 40",
+            "fixed40": "Fixed 40",
+            "left": "Shift $-2$",
+            "right": "Shift $+2$",
+            "nominal": "Width grid",
+        }
+        labels.append(short.get(name, name.replace("_", " ").capitalize()))
+        for j in range(2):
+            a, b = [t[m]["counts_Ha_NII6585_broad"][j] for m in ("narrow", "combined")]
+            ax.plot(
+                b - a,
+                i + (-0.12 if j == 0 else 0.12),
+                marker="os"[j],
+                ms=9,
+                color=".18",
+                mfc=".18" if not j else "white",
+            )
+    ax.set_title("Narrow component / fitted trials")
+    ax.set_xlabel("Change in integrated counts")
+    ax.set_ylim(len(rows) - 0.4, -0.6)
+    set_plotparams(ax, xticks=None, yticks=None)
+    ax.set_yticks(range(len(labels)), labels)
+    ax.tick_params(axis="y", which="minor", left=False, right=False)
+
+
+def along_slit(fig, slot, r, s):
+    info = r["slit"]
+    w, x = s["slit_wave"], s["slit_offset"]
+    centers = s["slit_slice_centers"]
+    handles = [
+        Line2D([], [], color=BLUE, label="Negative offset"),
+        Line2D([], [], color=RED, label="Positive offset"),
+        Line2D([], [], color=".2", label="Trace"),
+        Line2D(
+            [], [], marker="o", ls="", color=".5", mfc="white", label="EXTRACT only"
+        ),
+    ]
+    grid = slot.subgridspec(4, 1, height_ratios=[0.85, 2.75, 1.8, 1.8])
+    heading(fig, grid[0], r, handles, HA + rf" along the slit / $z={r['seed']:.5f}$")
+    trial = "slit_trial_image" in s
+    top = grid[1].subgridspec(1, 3 if trial else 2)
+    images = [("slit_", "Full mask")]
+    if trial:
+        images.append(("slit_trial_", "EXTRACT trial"))
+    values = np.concatenate([s[k + "image"].ravel() for k, _ in images])
+    scale = np.nanpercentile(abs(values), 99.5) if np.isfinite(values).any() else 1
+    for j, (k, title) in enumerate(images):
+        ax = fig.add_subplot(top[j])
+        ax.pcolorfast(
+            pixel_edges(w),
+            pixel_edges(x),
+            np.ma.masked_invalid(s[k + "image"].T),
+            cmap="gray_r",
+            vmin=-0.4 * scale,
+            vmax=scale,
+        )
+        for v in centers[:-1] + info["slice_width_px"] / 2:
+            ax.axhline(v, color=".6", ls=":", lw=1)
+        ax.axhline(0, color="white", lw=1.5, ls="--")
+        for sign, c in [(-1, BLUE), (1, RED)]:
+            ax.axvline(
+                info["center_A"] + sign * info["halfwidth_A"],
+                ls="--",
+                color=".2",
+                lw=1.3,
+            )
+            ax.axhline(sign * 5, color=c, lw=1.4)
+        ax.set_title(title + " / continuum removed")
+        ax.set_xlabel(VAC)
+        if j == 0:
+            ax.set_ylabel("Trace offset (px)")
+        bands(ax, w[0], w[-1])
+        ax.set_ylim(x[0] - 0.5, x[-1] + 0.5)
+        set_plotparams(ax, xticks=(50, 10), yticks=(5, 1), grid=False)
+    ax = fig.add_subplot(top[-1])
+    prof = s["slit_profile"]
+    ax.errorbar(prof, x, xerr=s["slit_error"], color=".15", lw=1.4, fmt=".-", ms=8)
+    if trial:
+        m = ~np.isfinite(prof)
+        ax.errorbar(
+            s["slit_trial_profile"][m],
+            x[m],
+            xerr=s["slit_trial_error"][m],
+            fmt="o",
+            ms=5,
+            mfc="white",
+            color=".5",
+            lw=1,
+        )
+    cont = s["slit_continuum"]
+    ax.plot(cont, x, color=".4", lw=1.6, ls="--", label="Continuum")
+    core = (abs(x) <= 2.5) & np.isfinite(prof)
+    psf = s["slit_psf"]
+    if core.sum() >= 3 and np.isfinite(psf).all() and prof[core].sum() > 0:
+        ax.plot(
+            psf * prof[core].sum() / psf[core].sum(),
+            x,
+            color=".15",
+            lw=2,
+            ls=":",
+            label="PSF",
+        )
+    ax.axhline(0, color=".45", lw=1)
+    ax.set_ylim(x[0] - 0.5, x[-1] + 0.5)
+    ax.set_title("Core excess / spatial pixel")
+    ax.set_xlabel("Integrated counts")
+    set_plotparams(ax, xticks=None, yticks=(5, 1))
+    styled_legend(ax, loc="upper right", ncol=2)
+    bottom = grid[2:].subgridspec(2, 2)
+    for j in range(4):
+        ax = fig.add_subplot(bottom[j])
+        ax.axhline(0, color=".5", lw=0.8)
+        indices = [(3, ".18")] if j == 0 else [(3 - j, BLUE), (3 + j, RED)]
+        for idx, c in indices:
+            y = s["slit_spectra"][idx]
+            err = s["slit_sigma"][idx]
+            if trial:
+                m = ~np.isfinite(y)
+                extra = s["slit_trial_spectra"][idx]
+                ax.plot(w, np.where(m, extra, y), lw=1.1, color=c, alpha=0.55)
+                ax.plot(w[m], extra[m], marker="o", ls="", mfc="white", mec=c, ms=5)
+            ax.plot(w, y, color=c, lw=1.7, marker=".", ms=5)
+            ax.fill_between(w, y - err, y + err, color=c, alpha=0.15)
+        ax.set_title(" / ".join("$%+.1f$ px" % centers[idx] for idx, _ in indices))
+        if j % 2 == 0:
+            ax.set_ylabel("Mean excess (counts)")
+        if j >= 2:
+            ax.set_xlabel(VAC)
+        line_axis(ax, r, 98)
+
+
+def pair(fig, slot, r, s):
+    result = r["comparison"]
+    grid = slot.subgridspec(3, 2, height_ratios=[0.8, 2, 1.3])
+    heading(
+        fig,
+        grid[0, :],
+        r,
+        [
+            Line2D([], [], color=BLUE, label="Trace"),
+            Line2D([], [], color=RED, label="Nearby peak"),
+        ],
+        HA + " + [N II] / paired apertures",
+    )
+    for j, c in enumerate((BLUE, RED)):
+        key = f"pair_fit_{j}_"
+        w = s["w"]
+        use = np.searchsorted(w, s[key + "wave"])
+        model = np.full(len(w), np.nan)
+        model[use] = s[key + "model"]
+        ax = fig.add_subplot(grid[1, j])
+        ax.errorbar(w[use], s[key + "flux"], yerr=s[key + "sigma"], fmt=".", color=".2")
+        ax.plot(w, model, color=c, lw=2, marker=".")
+        width = result["fits"][j]["observed_fwhm_kms"]
+        ax.set_title(r"Observed FWHM $%.0f$ km s$^{-1}$" % width)
+        ax.set_ylabel("Counts / pixel")
+        ax.tick_params(labelbottom=False)
+        line_axis(ax, r, 145)
+        ax = fig.add_subplot(grid[2, j])
+        ax.axhline(0, color=".5", lw=0.8)
+        ax.plot(w[use], (s[key + "flux"] - model[use]) / s[key + "sigma"], ".", color=c)
+        ax.set_ylabel(r"Residual / $\sigma$")
+        ax.set_xlabel(VAC)
+        line_axis(ax, r, 145)
 
 
 def groups(fig, slot, r, s):
@@ -255,6 +529,18 @@ def groups(fig, slot, r, s):
         cen = row["center"]
         half = max(100, max(abs(np.array(row["components"]) - cen)) + 55)
         lo, hi = cen - half, cen + half
+        # A telluric mask may cover one [N II] line while leaving the
+        # H-alpha core measurable. Use the same band on both sky passes.
+        band = "blend"
+        counts = row["valid_columns"]
+        if (
+            group == "Halpha_NII"
+            and not counts["pre_blend"]
+            and not counts["post_blend"]
+            and counts["pre_core"]
+            and counts["post_core"]
+        ):
+            band = "core"
         for j, mode in enumerate(("pre", "post")):
             ax = fig.add_subplot(grid[i, j])
             image(ax, w, x, s[mode][region][:, cols])
@@ -267,7 +553,7 @@ def groups(fig, slot, r, s):
             )
             for c in row["components"]:
                 ax.axvline(c, color=".4", ls=":", lw=1)
-            side = s[key + mode + "_blend_sideband_mask"].mean(axis=1) > 0.5
+            side = s[f"{key}{mode}_{band}_sideband_mask"].mean(axis=1) > 0.5
             ax.fill_between(w, -29, -26, where=side, color=".45", step="mid")
             bands(ax, lo, hi)
             ax.set_ylim(-30, 30)
@@ -287,8 +573,10 @@ def groups(fig, slot, r, s):
                 ax.set_xlabel(VAC)
             set_plotparams(ax, xticks=(100, 20), yticks=(20, 5))
         ax = fig.add_subplot(grid[i, 2])
+        if band == "core":
+            ax.set_title(HA + " core only / incomplete blend")
         for mode, color in [("pre", BLUE), ("post", RED)]:
-            profile(ax, s, group, mode, "blend", color)
+            profile(ax, s, group, mode, band, color)
         if not ax.lines:
             ax.text(0.5, 0.65, "Incomplete window", transform=ax.transAxes, ha="center")
             ax.tick_params(labelleft=False)
@@ -303,7 +591,16 @@ def groups(fig, slot, r, s):
 def panels(r):
     yield "Detector", detector, 10
     if r["seed"] is not None:
-        yield "Halpha", shapes, 9
+        yield "Halpha", shapes, 10
+        if r.get("slit", {}).get("slices"):
+            yield "Slit", along_slit, 14
+        if any(
+            "combined" in r["broad_trials"].get(t, {})
+            for t in ("fixed40", "EXTRACT_fixed40")
+        ):
+            yield "Sensitivity", sensitivity, 9
+        if "fits" in r["comparison"]:
+            yield "Pair", pair, 8
     if r["groups"]:
         yield "Windows", groups, 2 + 3.1 * len(r["groups"])
 

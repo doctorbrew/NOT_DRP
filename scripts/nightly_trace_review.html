@@ -1,28 +1,61 @@
 {% if f.trace_error is defined %}<details><summary class="warn">Trace review unavailable</summary><p>{{f.trace_error}}</p></details>
 {% elif f.trace_review is defined %}
 {% set tr=f.trace_review.record %}{% set folder=f.trace_review.folder %}{% set b=tr.broad %}
-<details><summary>Hα at the trace · {{b.status|capitalize}}</summary>
-<p>{{b.reason}}{% if tr.seed is not none %} · {{tr.basis}} z = {{'%.5f'|format(tr.seed)}} · {{'Local' if tr.local_arc_samples>=3 else 'Global'}} arc FWHM {{'%.1f'|format(tr.lsf_A)}} Å{% endif %}</p>
-{% if tr.seed is not none %}
-{{plot(folder/'Halpha',f.raw.name+' / Hα at the trace','Narrow Hα + [N II] with an optional broad base')}}
-<p>Full mask · Core, blue and red wing coverage {{'%.0f / %.0f / %.0f%%'|format(100*b.coverage[0],100*b.coverage[1],100*b.coverage[2])}}. Grey bands mark selected sky and telluric exclusions. Gaps mark unavailable samples.</p>
-{% if b.delta_chi2 is defined %}
-<p>Observed narrow FWHM {{'%.1f'|format(b.narrow.observed_narrow_fwhm_A)}} Å{{' (grid edge)' if b.narrow.grid_edge else ''}} · Δχ² {{'%.2f'|format(b.delta_chi2)}} · {{b.simulations.draws}} narrow-only trials · 95th percentile {{'%.2f'|format(b.simulations.null95)}}. Conditional on the seed, aperture and noise model.</p>
+{% set slit=tr.get('slit',{}) %}
+{% if slit.get('slices') %}
+<details><summary>Hα along the slit · {{slit.reason}}</summary>
+{{plot(folder/'Slit',f.raw.name+' / Hα along the slit','Continuum-subtracted core · Seven 5 px slices')}}
+<p>Signed DET01 offsets along the slit · 1 px = {{'%.3f'|format(tr.scale_as)}}″. Dashed vertical lines bound the blended core. Open circles require the EXTRACT trial. Grey bands are excluded.</p>
+{% if slit.flanks %}
+<div class="scroll"><table><thead><tr><th>Flank (px)</th><th>Matched columns</th><th>Line S/N</th><th>Excess vs seeing</th><th>Excess vs continuum</th></tr></thead><tbody>
+{% for a in slit.flanks %}<tr><td>{{'−10 to −4' if a.side<0 else '+4 to +10'}}</td><td>{{a.columns}}</td><td>{{'%.2f'|format(a.line_snr)}}</td>
+{% for v in [a.psf_excess_snr,a.continuum_excess_snr] %}<td>{{'%+.2fσ'|format(v) if v is not none else '—'}}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+<p>{% if slit.seeing_px %}Acquisition seeing proxy {{'%.2f'|format(slit.seeing_px)}} px · FWHM ±15% · Centring ±0.5 px. {% endif %}A flank excess can include [N II] or neighbouring light. Shared sky and PSF systematics are excluded.</p>
 {% endif %}
-<div class="scroll"><table><thead><tr><th>Trial</th><th>Δχ²</th><th>Hα counts, narrow only</th><th>With broad base</th><th>Broad σ grid (rest Å)</th></tr></thead><tbody>
+<div class="scroll"><table><thead><tr><th>Offset (px)</th><th>Columns</th><th>Core counts</th><th>S/N</th>{% if slit.trial is defined %}<th>EXTRACT trial S/N</th>{% endif %}</tr></thead><tbody>
+{% for a in slit.slices %}<tr><td>{{'%+.1f'|format(a.offset_px)}}</td><td>{{a.valid_columns}}/{{slit.slice_width_px}}</td>
+<td>{{'%.0f ± %.0f'|format(a.core_counts,a.core_sigma) if a.core_counts is not none else '—'}}</td><td>{{'%.1f'|format(a.snr) if a.snr is not none else '—'}}</td>
+{% if slit.trial is defined %}{% set v=slit.trial.slices[loop.index0].snr %}<td>{{'%.1f'|format(v) if v is not none else '—'}}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+</details>
+{% elif tr.seed is not none %}<details><summary>Hα along the slit · Unavailable</summary><p>{{slit.reason}}</p></details>{% endif %}
+<details><summary>Hα at the trace · {{b.summary|default(b.reason)}}</summary>
+{% if tr.seed is not none %}
+<p>{{tr.basis}} z = {{'%.5f'|format(tr.seed)}} · Hα {{'%.1f'|format(6564.61*(1+tr.seed))}} Å · {{'Local' if tr.local_arc_samples>=3 else 'Global'}} arc FWHM {{'%.1f'|format(tr.lsf_A)}} Å</p>
+{{plot(folder/'Halpha',f.raw.name+' / Hα at the trace','Narrow Hα + [N II] with an optional broad base')}}
+<p>Full-mask samples · {% for key in ['core','blue','red'] %}{% set a=b.windows[key] %}{{key|capitalize}} {{a.used}}/{{a.total}}{{' · ' if not loop.last else ''}}{% endfor %}. {% if b.windows.blue.oxygen_b or b.windows.red.oxygen_b or b.windows.core.oxygen_b %}O₂ B exclusion 6850–6960 Å. {% endif %}Open circles are EXTRACT-only previews. Grey bands mark sky and telluric exclusions.</p>
+{% if b.delta_chi2 is defined %}
+<p>Observed narrow FWHM {{'%.1f'|format(b.narrow.observed_narrow_fwhm_A)}} Å{{' (grid edge)' if b.narrow.grid_edge else ''}} · Δχ² {{'%.2f'|format(b.delta_chi2)}} · 95th percentile {{'%.2f'|format(b.simulations.null95)}} from {{b.simulations.draws}} narrow-only trials.</p>
+{% else %}<p>{{b.reason}}. Each fitted row needs a complete ±10 px aperture after rectification.</p>{% endif %}
+{% if f.trace_review.repeat_check is defined %}<p>Repeat check · {{f.trace_review.repeat_check}}</p>{% endif %}
+{% endif %}
+</details>
+{% if tr.seed is not none %}
+<details><summary>Broad-base sensitivity{% if tr.broad_trials.fixed40.combined is not defined %} · {{'EXTRACT trial only' if tr.broad_trials.get('EXTRACT_fixed40',{}).combined is defined else 'No fixed-width fit'}}{% endif %}</summary>
+{% if tr.broad_trials.fixed40.combined is defined or tr.broad_trials.get('EXTRACT_fixed40',{}).combined is defined %}
+{{plot(folder/'Sensitivity',f.raw.name+' / Broad-base sensitivity','Fixed rest σ = 40 Å · Change in narrow-line counts')}}
+{% endif %}
+<div class="scroll"><table><thead><tr><th>Trial</th><th>Δχ²</th><th>Narrow Hα</th><th>Narrow [N II] 6585</th><th>Broad σ (rest Å)</th></tr></thead><tbody>
 {% for name,t in tr.broad_trials.items() %}<tr><td>{{name|replace('_',' ')}}</td>
-{% if t.delta_chi2 is defined %}<td>{{'%.2f'|format(t.delta_chi2)}}</td><td>{{'%.0f'|format(t.narrow.counts_Ha_NII6585_broad[0])}}</td><td>{{'%.0f'|format(t.combined.counts_Ha_NII6585_broad[0])}}{{' (grid edge)' if t.combined.grid_edge else ''}}</td><td>{{t.combined.broad_rest_sigma_A or '—'}}</td>
+{% if t.delta_chi2 is defined %}<td>{{'%.2f'|format(t.delta_chi2)}}</td>{% for j in [0,1] %}<td>{{'%.0f → %.0f'|format(t.narrow.counts_Ha_NII6585_broad[j],t.combined.counts_Ha_NII6585_broad[j])}}</td>{% endfor %}<td>{{t.combined.broad_rest_sigma_A or '—'}}{{' (grid edge)' if t.combined.grid_edge else ''}}</td>
 {% else %}<td colspan="4">{{t.reason}}</td>{% endif %}</tr>{% endfor %}
 </tbody></table></div>
-<p>Seeing trial ±{{tr.seeing_radius_px}} px. Trial apertures overlap. A preferred template alone cannot establish broad emission. Intrinsic widths are withheld.</p>
+<p>Counts before → after allowing a broad base · Seeing trial ±{{tr.seeing_radius_px}} px. Trials overlap. A preferred template alone cannot establish broad emission.</p>
+</details>
 {% endif %}
-{% if f.trace_review.repeat_check is defined %}<p>Repeat exposures · {{f.trace_review.repeat_check}}</p>{% endif %}
-<p>Trace versus nearby light · {{tr.comparison.reason}}{% if tr.peak_offset_px is defined %} · Peak {{'%+.2f'|format(tr.peak_offset_px)}} px{% endif %}</p>
-{% if tr.comparison.fits is defined %}<p>Observed FWHM {{'%.0f / %.0f'|format(tr.comparison.fits[0].observed_fwhm_kms,tr.comparison.fits[1].observed_fwhm_kms)}} km/s · {{tr.comparison.correlated_noise_trials}} paired trials.</p>{% endif %}
+{% set pair=tr.comparison %}
+<details><summary>Trace vs nearby peak · {{pair.reason}}</summary>
+{% if tr.peak_offset_px is defined %}<p>Strongest peak {{'%+.2f'|format(tr.peak_offset_px)}} px from trace.</p>{% endif %}
+{% if pair.fits is defined %}
+{{plot(folder/'Pair',f.raw.name+' / Paired observed widths','Hα + [N II] · Matched apertures and shared sky')}}
+<p>Peak offset {{'%+.2f'|format(pair.geometry.peak_detector-pair.geometry.trace_detector)}} px · Trace minus nearby FWHM {{'%+.0f'|format(pair.width_difference_kms)}} km/s · 16–84% interval {{'%.0f to %.0f'|format(pair.width_difference_noise_interval_kms[0],pair.width_difference_noise_interval_kms[2])}} km/s from {{pair.correlated_noise_trials}} paired trials.</p>
+{% for test in pair.aperture_sensitivity %}<p>Shift {{'%+d'|format(test.apertures[0][0]-pair.geometry.apertures_detector_half_open[0][0])}} px · {{'%.0f / %.0f km/s'|format(test.widths_kms[0],test.widths_kms[1]) if test.widths_kms is defined else test.error}}</p>{% endfor %}
+{% else %}<p>Width comparison needs a distinct full-mask peak at S/N ≥ 5, disjoint apertures and clean sky on both sides.</p>{% endif %}
 </details>
 <details><summary>2D line windows · {{tr.weak.features|length}} peaks · {{tr.weak.hypotheses|length}} tentative pairs</summary>
 {% if tr.groups %}{{plot(folder/'Windows',f.raw.name+' / Conditional line windows','Before and after sky subtraction · Spatial profiles')}}
-<p>{{tr.basis}} · Expected positions only. Grey bands show exclusions. Short bars mark continuum samples. Profiles sum the blend after local continuum subtraction.</p>{% endif %}
+<p>{{tr.basis}} · Expected positions only. Grey bands show exclusions. Short bars mark continuum samples. Profiles sum the blend after local continuum subtraction unless marked “core only”.</p>{% endif %}
 {% for h0 in tr.weak.hypotheses %}
 <p>Exploratory z = {{'%.5f'|format(h0.z_hypothesis)}} · {{h0.weak_spatially_coherent_groups|join(' + ')}}. {{h0.warnings[1:]|join(' ')}}</p>
 {% endfor %}

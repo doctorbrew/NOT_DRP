@@ -156,6 +156,16 @@ def choose_geometry(extracted, candidate, *, width=8, guard=25, neighbours=()):
         raise ValueError("No line coverage")
     trace = float(np.median(extracted["trace"][on]))
     host = float(ha["peak_spatial_pixel"])
+    if abs(host - trace) < width:
+        alternatives = [
+            p
+            for p in ha.get("secondary", [])
+            if width <= abs(p["peak_spatial_pixel"] - trace) <= 20 and p["snr"] >= 5
+        ]
+        if len(alternatives) > 1:
+            raise ValueError("Multiple distinct nearby peaks")
+        if alternatives:
+            host = float(alternatives[0]["peak_spatial_pixel"])
     if abs(host - trace) < width or abs(host - trace) > 20:
         raise ValueError("No distinct nearby host feature separated from the trace")
     transient = [

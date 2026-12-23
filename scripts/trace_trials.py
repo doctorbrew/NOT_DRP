@@ -168,7 +168,7 @@ def draw_trial(plots, fig, axes, result, arrays):
         if "windows" in result:
             window = result["windows"][i]
             y = arrays[f"counts{i}"]
-            ax.plot(y, color=plots.BLUE, lw=1.2)
+            ax.plot(y, color=plots.BLUE, lw=1.2, marker=".", ms=3)
             ax.set_xlim(0, len(y) - 1)
             ax.set_xlabel("Spectral row (px)")
             ax.set_title(
@@ -185,7 +185,7 @@ def draw_trial(plots, fig, axes, result, arrays):
                 y = np.where(use, arrays[key + "counts"][:, j], np.nan)
                 err = np.sqrt(arrays[key + "variance"][:, j])
                 name = "Trace" if not j else f"Offset {trial['offset_px']:+g} px"
-                ax.plot(w, y, color=color, lw=1.5, label=name)
+                ax.plot(w, y, color=color, lw=1.5, marker=".", ms=5, label=name)
                 ax.fill_between(w, y - err, y + err, color=color, alpha=0.16)
             plots.bands(ax, mid - 160, mid + 160)
             plots.styled_legend(

@@ -12,6 +12,8 @@ from . import (
     comparison,
     companion,
     halpha,
+    slit,
+    display,
     GROUPS,
 )
 
@@ -143,7 +145,16 @@ def followup(a, e, r, samples, other, host, lsf_w, lsf_values):
     weak = review.review_lines(e, fw)
     r["weak"] = weak
     trials = {k: search.sum_trace_aperture(e, k) for k in (6, 10, 20)}
+    r["preview"] = {}
     for k, t in trials.items():
+        preview = display.aperture_preview(a, e, k, extract_bit=r["extract_bit"])
+        samples.update({f"r{k}_preview_{field}": v for field, v in preview.items()})
+        r["preview"][str(k)] = dict(
+            rectified=int(np.isfinite(t["counts"]).sum()),
+            native_full=int(preview["full_mask"].sum()),
+            extract_only=int(preview["extract_only"].sum()),
+            missing=int((~preview["native"]).sum()),
+        )
         for key in ("counts", "sigma", "aperture_pixels", "expected_aperture_pixels"):
             samples[f"r{k}_{key}"] = t[key]
     for hypothesis in weak["hypotheses"]:
@@ -200,6 +211,7 @@ def followup(a, e, r, samples, other, host, lsf_w, lsf_values):
     r.update(
         lsf_A=lsf, local_arc_samples=len(local), groups=spatial(a, e, z, lsf, samples)
     )
+    r["slit"] = slit.measure(a, r, samples, beta=host.get("point", {}).get("beta"))
     # A trial-only seed may locate a diagnostic window but cannot qualify a pair.
     if hypotheses and basis != "Extraction-mask trial seed":
         try:
@@ -225,6 +237,7 @@ def followup(a, e, r, samples, other, host, lsf_w, lsf_values):
                     consistent_groups=["Halpha_NII"],
                 ),
                 fw,
+                secondary=True,
             )
             candidate = dict(candidate, spatial=check)
             if check["groups"]:
@@ -304,6 +317,8 @@ def followup(a, e, r, samples, other, host, lsf_w, lsf_values):
             )
         result, curves = halpha.compare(w, t["counts"], t["sigma"], z, lsf, **kwargs)
         r["broad_trials"][name] = result
+        if name == "fixed40":
+            samples.update({"fixed40_" + k: v for k, v in curves.items()})
         if name == "nominal":
             samples.update(curves)
             r["broad"] = result
@@ -312,12 +327,18 @@ def followup(a, e, r, samples, other, host, lsf_w, lsf_values):
             r["broad"].update(
                 status="inconclusive", reason="Seed, placement or resolution uncertain"
             )
-    if basis == "Extraction-mask trial seed":
+    r["broad"]["summary"] = halpha.explain(r["broad"])
+    if basis == "Extraction-mask trial seed" and r["extract_bit"]:
         relaxed = dict(a, mask=np.where(a["mask"] == 256, 0, a["mask"]))
         t = search.extract_2d_line_spectrum(relaxed, radius=10)
-        r["broad_trials"]["EXTRACT_only"], _ = halpha.compare(
-            w, t["counts"], t["sigma"], z, lsf
-        )
+        samples.update(trial_counts=t["counts"], trial_sigma=t["sigma"])
+        for name, opts in [
+            ("EXTRACT_only", {}),
+            ("EXTRACT_fixed40", dict(widths=(40.0,))),
+        ]:
+            result, curves = halpha.compare(w, t["counts"], t["sigma"], z, lsf, **opts)
+            r["broad_trials"][name] = result
+            samples.update({name + "_" + k: v for k, v in curves.items()})
 
 
 def measure(frame, folder, inputs, arc):

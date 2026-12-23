@@ -199,6 +199,22 @@ review runs automatically after the independent host search on unbinned
 Grism 4 products. It adapts the EFOSpec weak-line, geometry and paired-width
 diagnostics from revision `eb51ee7`. All distances use ALFOSC DET01 pixels.
 
+- **Hα along the slit** shows continuum-subtracted 2D data and seven
+  five-pixel slices centred near 0, ±5, ±10 and ±15 px. The signs denote
+  decreasing and increasing detector columns along the slit. They have
+  no assigned compass direction. A long slit does not resolve positions
+  across its width. Compare the two sides at each distance on the same
+  scale. The vertical scale can change between distances.
+  The core spans one arc FWHM and can include [N II]. Each column uses
+  fractional pixel overlaps and a linear continuum fitted on both sides.
+  Slice integrals require all five columns. The flank test compares paired
+  columns at 4–10 px with the central five, requiring at least five matched
+  pairs and three central columns including the centre. It tests a Moffat
+  seeing proxy over ±15% in FWHM and ±0.5 px in centring. Review a flank
+  with line S/N ≥3 and ≥3σ excess over that envelope. Check its excess over
+  the adjacent continuum separately. The errors include continuum covariance
+  but omit shared sky errors and PSF systematics. A flag alone cannot
+  identify the emitting object or demonstrate extended line emission.
 - **Hα at the trace** compares narrow Hα and [N II] with the same model
   plus a nonnegative broad Hα profile on identical samples. The [N II]
   ratio is 3 to 1. Pixel-integrated Gaussians share a velocity shift.
@@ -206,6 +222,10 @@ diagnostics from revision `eb51ee7`. All distances use ALFOSC DET01 pixels.
   The broad templates use rest σ of 25, 40 and 60 Å convolved with a
   Gaussian arc proxy. Slit illumination can change the effective resolution.
   No intrinsic width is reported.
+- **Broad-base sensitivity** plots a separate fixed rest σ = 40 Å fit
+  and its residuals. The change in narrow Hα and [N II] 6585 counts is
+  the fitted value with a broad term allowed minus the narrow-only value.
+  An EXTRACT-only fit is explicitly labelled and never supplies a detection.
 - The default ±10 pixel sum uses the independent median sky. Check ±6,
   ±20, seeing-scaled and shifted apertures, the saved PypeIt sky, a shorter
   continuum window, quadratic curvature, a fixed absorption template and
@@ -221,23 +241,38 @@ diagnostics from revision `eb51ee7`. All distances use ALFOSC DET01 pixels.
   Missing cores or wings, an uncertain seed and disagreement between repeats
   prevent a broad-line conclusion. Transient and unresolved host emission
   at the same position remain degenerate.
-- A separate comparison needs a localized feature at spatial S/N ≥5 within
+- **Trace vs nearby peak** needs a localized feature at spatial S/N ≥5 within
   20 pixels, separated by at least one matched aperture width. Geometry
-  uses the plate scale, seeing and neighbouring traces. The paired fit
+  uses the plate scale, seeing and neighbouring traces. If the strongest peak
+  lies on the trace, a weaker local maximum must have seven valid columns,
+  no masked gap to the main peak and prominence ≥30% of its height and
+  ≥3 times the local noise. Multiple eligible secondary peaks prevent
+  automatic selection. The paired fit
   uses two flanking sky bands with a linear model per rectified row, 150
-  shared-sky noise trials and ±2 pixel shifts. Its observed widths measure
-  different positions along the slit. No automatic host subtraction follows.
+  shared-sky noise trials and ±2 pixel shifts. The log shows both fits,
+  residuals and observed width difference when supported. Otherwise it gives
+  the reason the comparison was withheld. No automatic host subtraction follows.
 - **2D line windows** shows pre-sky and saved-sky cutouts on a common
   wavelength grid and native spatial profiles with continuum covariance.
   The weak search keeps up to 12 peaks, 72 seeds and three tentative pairs.
   Each radius samples the same exposure. Bracketing continua and complete
-  line windows are required for spatial integrals.
+  line windows are required for spatial integrals. When the complete Hα+[N II]
+  blend is masked, a labelled core-only profile can still be shown.
 - **Detector, sky and masks** shows the arc-supported region, trace, boxcar
   edges, cosmic rays and extraction rejections. Six contrast bins test for
   light on the trace. Wing growth stops at the noise floor or reports a
   neighbour or detector limit. Sky lags compare the two slit sides in six
   wavelength intervals. The edge check predicts the first and last lamp
   IDs after omitting each in turn. Neither check shifts the wavelength scale.
+
+The host and Hα aperture previews sum measured detector rows when the maximum
+wavelength tilt across the aperture is ≤0.10 spectral pixel. These views avoid
+losing two rows when one interpolation neighbour is flagged. Grey segments
+in the host overview and open circles in the zooms mark separate trials that
+allow only the EXTRACT bit. Cosmic rays and other detector defects remain
+masked. No gap is interpolated for the preview. The primary fits still
+require complete rectified apertures. The log counts valid core and wing
+samples separately, including the impact of the 6850–6960 Å O₂ B exclusion.
 
 Checked reductions save `sci/<dataset>/reduction-evidence/capture.json` and
 the input masks of each global sky pass, including pre-trace CR flags.

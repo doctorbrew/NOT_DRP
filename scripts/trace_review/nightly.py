@@ -87,7 +87,10 @@ def render(frame, frames, root, folder, code):
     frame["trace_review"] = dict(folder=dest, record=r)
     return dict(
         status=r["broad"]["status"],
-        reason=r["broad"]["reason"],
+        reason=r["broad"].get("summary", r["broad"]["reason"]),
+        windows=r["broad"].get("windows"),
+        along_slit=r.get("slit", {}).get("reason"),
+        preview=r["preview"]["10"],
         placement=r["placement"],
         seed=r["seed"],
         basis=r["basis"],
@@ -149,8 +152,9 @@ def diagnostics(frames, root, dest, day, issues):
             )
             f["trace_review"]["repeat_check"] = report["repeat_check"]
     collages = []
-    for i in range(0, len(items), 4):
-        chunk = items[i : i + 4]
+    # One row keeps the 300 dpi sheet below common 32768-pixel image limits.
+    for i in range(0, len(items), 2):
+        chunk = items[i : i + 2]
         stem = folder / f"TraceReview_{day}_{key([p.parent.name for _,p in chunk])}"
         try:
             paths = [stem.with_suffix(s) for s in (".pdf", ".jpg")]
