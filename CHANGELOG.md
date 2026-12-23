@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Search matched ALFOSC Grism 4 detector images for narrow emission. Add
+  provisional line-system redshifts, spatial checks and acquisition-based
+  point-source trials to the nightly log. Keep mask trials separate.
+
 - Fit a separate PCA telluric correction after ALFOSC coaddition. Show the
   6000–9000 Å fit and band checks in the nightly log. Require a verified
   fit and confirmed slit placement for opt-in corrected ASCII exports.

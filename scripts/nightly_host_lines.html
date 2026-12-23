@@ -1,0 +1,43 @@
+{% for f in s.frames if f.lines is defined or f.line_error is defined %}
+<div data-group="lines qc" id="host-lines-{{f.index}}">
+{% if f.line_error is defined %}
+<details><summary class="warn">{{f.raw.name}} · Host lines unavailable</summary><p>{{f.line_error}}</p></details>
+{% else %}
+{% set h=f.lines %}{% set r=h.record %}{% set q=h.summary %}
+{% set labels={'no_reliable_line_system':'No reliable system','insufficient_data':'Insufficient coverage','no_host_lines':'No significant peaks','spatially_inconsistent':'Spatial check failed','ambiguous':'Ambiguous systems'} %}
+<div class="flex"><h3>{{f.raw.name}} · Host lines</h3>
+{% if q.z is not none %}
+<span class="badge bad">Provisional z = {{'%.5f'|format(q.z)}} · {{'Hα + [N II]' if q.groups==['Halpha_NII'] else q.groups|length|string+' groups'}}</span>
+{% else %}<span class="badge">{{labels.get(q.status,q.status)}}</span>{% endif %}</div>
+{% if q.placement %}<p class="warn">{{q.placement}} · Observed light only</p>{% endif %}
+{% if r.display=='trial' %}<p class="warn">Extraction mask trial · Diagnostic only</p>{% endif %}
+{{plot(h.figure,f.target+' / '+f.raw.name+' / Host emission','2D line search · '+q.trace)}}
+<details><summary>Line fits and spatial origin</summary>
+<p>Full mask · {{q.trace}} · ±{{r.spectral.aperture_search.selected_radius_pixels|int}} px · Arc FWHM {{'%.1f'|format(r.arc_fwhm_A)}} Å · RMS {{'%.3f'|format(r.arc_rms_px)}} px</p>
+{% if q.z is not none %}
+<p>Topocentric vacuum z = {{'%.6f ± %.6f'|format(q.z,q.z_error)}} · {{q.groups|join(', ')}} · {{q.origin|replace('_',' ')}}</p>
+<p>Fit errors exclude wavelength and background systematics. A single blend cannot establish spatial origin. Host association remains unconfirmed.</p>
+{% endif %}
+{% if f.checks is defined and f.checks.sky is defined and f.checks.sky.flags %}<p class="warn">{{f.checks.sky.flags|join(' · ')}}</p>{% endif %}
+{% if r.arc_rms_px>0.30 %}<p class="warn">Review wavelength calibration.</p>{% endif %}
+{% if r.mask_trial is defined %}
+<p>Mask trial · {{'z = %.6f'|format(q.mask_trial_z) if q.mask_trial_z is not none else 'No supported fit'}} · Includes pixels flagged only during local extraction. Detector defects and cosmic rays remain masked.</p>
+{% endif %}
+{% if r.display_fit %}
+{% set g=r.display_fit %}
+{% if g.halpha_snr is defined %}
+<p>{{'Trial' if r.display=='trial' else 'Full mask'}} · Hα S/N {{'%.1f'|format(g.halpha_snr)}} · [N II] 6584 S/N {{'%.1f'|format(g.nii6584_snr)}} · Δχ² {{'%.1f'|format(g.delta_chi2_over_halpha_only)}} · Reduced χ² {{'%.2f'|format(g.reduced_chi2)}} · {{'Provisional' if g.passed else 'Rejected'}}</p>
+{% endif %}{% endif %}
+{% if r.origin.lines %}<div class="scroll"><table><thead><tr><th>Group</th><th>Peak offset (px)</th><th>Window checks</th></tr></thead>
+<tbody>{% for l in r.origin.lines %}<tr><td>{{l.group}}</td><td>{{'%+.2f'|format(l.peak_offset_pixels) if l.peak_offset_pixels is number else '—'}}</td><td>{{l.status}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<p>Grey bands mark sky and telluric exclusions. The red window marks the zoom. Spatial profiles are scaled separately. Check the fit and the continuum on both sides.</p>
+<div class="links">{{file(h.folder/'lines.json','Fit evidence')}}{{file(h.folder/'profiles.npz','Spectra and profiles')}}</div></details>
+{% if r.point is defined %}
+<details><summary>Experimental point-source extraction</summary>
+{{plot(h.folder/'Point',f.raw.name+' / Point-source trial')}}
+<p>Acquisition seeing proxy at 6000 Å · {{'%.2f'|format(r.point.fwhm_px)}} px · Median reduced χ² {{'%.2f'|format(r.point.median_chi2red)}}. A coincident unresolved host can bias the point flux.</p>
+{{file(h.folder/'Point.fits','QA FITS · Point source and model variations')}}</details>
+{% elif r.point_error is defined %}<details><summary>Point-source trial unavailable</summary>{{r.point_error}}</details>{% endif %}
+{% endif %}
+</div>
+{% endfor %}

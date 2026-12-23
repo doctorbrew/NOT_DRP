@@ -125,7 +125,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 </script>
 <div class="intro"><div><span class="eyebrow">Observing night</span><h1>{{day}}</h1></div>
 <p>{{counts['Science']}} science exposure{{'s' if counts['Science']!=1}} · {{counts['Standard']}} standard{{'s' if counts['Standard']!=1}} · {{extracted}} / {{frames|length}} extracted · {{coadds}} coadd{{'s' if coadds!=1}}<br><span class="caption">Log generated {{stamp}}</span></p></div>
-<div class="bar" hidden><div aria-label="Report views">{% for mode,label in [('all','Reduction Overview'),('acq','Acquisition'),('spec','Spectra'),('telluric','Telluric'),('extract','Extraction'),('qc','QC'),('files','Downloads')] if mode!='telluric' or coadds %}
+<div class="bar" hidden><div aria-label="Report views">{% for mode,label in [('all','Reduction Overview'),('acq','Acquisition'),('spec','Spectra'),('telluric','Telluric'),('lines','Host lines'),('extract','Extraction'),('qc','QC'),('files','Downloads')] if (mode!='telluric' or coadds) and (mode!='lines' or has_lines) %}
 <button type="button" data-mode="{{mode}}" aria-pressed="{{'true' if mode=='all' else 'false'}}">{{label}}</button>{% endfor %}</div>
 <select aria-label="Jump to target"><option value="">Jump to target</option>{% for s in sources %}<option value="source-{{loop.index}}">{{s.name}}</option>{% endfor %}</select></div>
 <nav data-group="overview">{% for id,title in [('observations','Observing log'),('targets','Source review'),('issues','Issues'),('calibrations','Calibrations'),('archive','Reduction archive'),('downloads','Download spectra')] %}<a href="#{{id}}">{{title}}</a>{% endfor %}</nav>
@@ -169,6 +169,8 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {{plot(qc,'Spatial profiles and response · '+day)}}
 <p>Signal and sky use the same good pixels. Zooms show their difference. Red shading marks the boxcar aperture. Optimal weights and source identity cannot be inferred from it.</p></details>{% endif %}
 {% for kind,stem in collages.items() %}{% set topic={'Sky':'Sky line residuals','SlitLoss':'Slit losses at observed peak'}.get(kind,kind+' checks') %}<details data-group="qc"><summary>{{topic}}</summary>{{plot(stem,topic+' · '+day)}}</details>{% endfor %}
+{% for stem in host_collages %}<details data-group="lines qc"><summary>Nightly host emission{% if host_collages|length>1 %} · {{loop.index}}{% endif %}</summary>
+{{plot(stem,'Host lines · '+day)}}</details>{% endfor %}
 {% if telluric_collage %}<details data-group="telluric qc"><summary>Nightly telluric correction</summary>
 {{plot(telluric_collage,'Telluric correction · '+day)}}</details>{% endif %}
 {% if daily %}<details data-group="spec"><summary>Nightly spectra</summary>{{plot(daily,'Spectra · '+day)}}</details>{% endif %}
@@ -234,6 +236,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <p>{{panel.path.name}} · {{ph.provider}} snapshot {{ph.fetched or 'unavailable'}}</p>
 <p>ZTF fluxes are interpolated between nights bracketing the exposure-weighted midpoint. Synthetic errors use only diagonal spectral variance. Host light and slit losses can affect the comparison. No rescaling is applied.</p></details></div>{% endif %}
 {% endfor %}
+{% include 'nightly_host_lines.html' %}
 <div data-group="extract"><div class="label">Extraction</div>
 {% for f in s.frames %}<div id="frame-{{f.index}}"><p><b>{{f.raw.name}}</b> · {{f.state}} {% if f.version %}· PypeIt {{f.version}}{% endif %}
 {% if f.spec %} · {{file(f.spec,'1D FITS')}}{% endif %}{% if f.image %} · {{file(f.image,'2D FITS')}}{% endif %}</p>

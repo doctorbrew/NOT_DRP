@@ -473,6 +473,18 @@ def build(day, root=Path("."), output=None, run=None):
             )
         except Exception as exc:
             issues.append(f"Exposure checks incomplete. {exc}")
+    host_collages = []
+    if any(f["role"] == "Science" and f["spec"] and f["image"] for f in frames.values()):
+        try:
+            if __package__:
+                from .host_lines import nightly as host_lines
+            else:
+                from host_lines import nightly as host_lines
+            validation["host_lines"], host_collages = host_lines.diagnostics(
+                frames, dest, day, issues
+            )
+        except Exception as exc:
+            issues.append(f"Host line checks unavailable. {exc}")
     assets = {}
     telluric_collage = None
     if any(p["extension"] == 1 for p in panels):
@@ -520,6 +532,8 @@ def build(day, root=Path("."), output=None, run=None):
         qc=qc,
         collages=collages,
         telluric_collage=telluric_collage,
+        host_collages=host_collages,
+        has_lines=any("lines" in f or "line_error" in f for f in frames.values()),
         responses=responses,
         run=run,
         collage=collage,

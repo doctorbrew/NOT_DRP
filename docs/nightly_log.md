@@ -132,6 +132,66 @@ in `report.json`. These provisional screens request human inspection.
 They never move the wavelength scale, rescale fluxes, replace an extraction
 or send a product to another service. Missing evidence is reported explicitly.
 
+### Host lines
+
+The nightly builder runs an offline search for each matched unbinned ALFOSC
+Grism 4 science pair. To process existing reductions, rerun
+`python scripts/nightly_log.py 2026-12-19 --root /path/to/reduction`.
+The **Host lines** tab shows the spectrum in counts, a rectified 2D window,
+a representative local fit and spatial profiles. Expand the details for
+evidence and model settings. An off-slit spectrum describes only the light
+observed. No candidate becomes an accepted redshift or a host identification.
+
+The search adapts EFOSpec's detector-count and spatial checks (revision
+`bce179d`). It uses the unique coadd trace or a unique extraction. Multiple
+unselected traces, different exposure headers, inconsistent wavelength grids
+or unsupported configurations leave the check unavailable. Each exposure uses
+its own arc FWHM in pixels times the dispersion. WAVEIMG divided by VEL_CORR
+gives topocentric vacuum wavelengths within the arc line range. No catalogue,
+coadd flux, telluric correction or photometry seeds the search.
+
+- Rectify SCIIMG and propagate diagonal IVARRAW variance. Estimate a separate
+  median sky beyond 40 pixels with at least 20 samples. Require complete
+  unmasked sums within ±20 pixels. Retry at ±10 only for an unresolved search.
+  Grey regions exclude strong sky lines and oxygen absorption. A residual may
+  still be visible there. The red region identifies the displayed zoom.
+- Search −0.003 ≤ z ≤ 1 for [O II], Hγ, Hβ, [O III], Hα+[N II] and [S II].
+  A multi-group candidate needs at least three consistent groups with peak
+  S/N ≥ 5, Δχ² ≥ 30, supported cores and unconstrained widths. At least
+  two groups must have coherent localized emission. Ambiguous systems and
+  failed spatial checks retain no preferred z.
+- If the blind search is unresolved, test the Hα+[N II] blend with common
+  redshift and width and a fixed 3:1 [N II] ratio. Require localized emission,
+  ≥80% usable coverage in each core, Hα and [N II] 6584 S/N ≥ 5, Δχ² ≥ 30
+  over a fitted Hα-only model and reduced χ² ≤ 3. This is one provisional
+  group. Fit errors omit wavelength, sky, resampling and identification
+  systematics. Inspect the arc and sky checks separately.
+- Check peak offsets on native detector pixels using two line and two
+  continuum windows before and after the saved sky subtraction. The fitted
+  linear continuum covariance contributes to the profile variance. Require
+  two independent, stable groups with complete support and peak S/N ≥ 5.
+  Peaks within two pixels of the trace are coincident. Consistent peaks
+  farther away suggest offset emission. Coincidence cannot separate an
+  unresolved galaxy nucleus from a transient. When native measurements
+  lack support, rectified central-band and sideband profiles are descriptive
+  only. Each is normalized separately.
+- An optional sensitivity check runs automatically when BIT08 identifies
+  EXTRACT. It reinstates only pixels carrying that flag alone. Where the
+  full-mask search is unresolved, the labelled trial zoom compares the
+  relaxed counts with the dashed full-mask spectrum. Its result never
+  replaces the primary measurement.
+- When the trace matches the acquisition-based seeing estimate and flux
+  calibration is available, a separate [point-source trial](host_photometry.md)
+  uses the measured Moffat beta and seeing adjusted to 6000 Å and the
+  exposure airmass. The experimental QAONLY FITS contains the point-source
+  fit and six sensitivity tests. It cannot replace the science extraction.
+
+The dated log's `host-lines/` directory stores JSON fit evidence, NPZ
+spectra and profile windows, QA FITS and PDF/300 dpi JPG figures. Each
+collage covers up to four exposures. The builder checks input, code and
+output hashes before reuse. A changed cached product is withheld. Find the
+summaries under `validation.host_lines` in the nightly manifest.
+
 ### Telluric correction
 
 The **Telluric** view shows the original flux, corrected flux and fitted
