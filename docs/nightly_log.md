@@ -132,12 +132,14 @@ in `report.json`. These provisional screens request human inspection.
 They never move the wavelength scale, rescale fluxes, replace an extraction
 or send a product to another service. Missing evidence is reported explicitly.
 
-### Host lines
+<a id="host-lines"></a>
+
+### Emission lines
 
 The nightly builder runs an offline search for each matched unbinned ALFOSC
 Grism 4 science pair. To process existing reductions, rerun
 `python scripts/nightly_log.py 2026-12-19 --root /path/to/reduction`.
-The **Host lines** tab shows the spectrum in counts, a rectified 2D window,
+The **Emission lines** tab shows the spectrum in counts, a rectified 2D window,
 a representative local fit and spatial profiles. Expand the details for
 evidence and model settings. An off-slit spectrum describes only the light
 observed. No candidate becomes an accepted redshift or a host identification.
@@ -192,9 +194,58 @@ collage covers up to four exposures. The builder checks input, code and
 output hashes before reuse. A changed cached product is withheld. Find the
 summaries under `validation.host_lines` in the nightly manifest.
 
+### Halpha wings and flash features
+
+Open **Emission lines → Hα wings and flash features**. A provisional
+redshift locates test windows only. The log shows two neighbouring
+apertures and the trace, each seven detector columns wide. Subtracting
+the mean of the two flanks cancels a spatially constant or linear
+background, including the shared sky estimate. The difference retains
+light concentrated at the trace. Seeing wings, a compact H II region,
+a neighbouring source or curved galaxy light can bias it. This diagnostic
+does not change the extraction or establish an origin.
+
+- Compare the [N II] doublet on the two sides with the central excess.
+  Both lines share the Hα core velocity and velocity width. The stronger
+  [N II] line has three times the integrated counts of the weaker line.
+  The reported [N II] Δχ² comes from refitting without the doublet.
+  Zero is a fitted boundary. The two nitrogen lines are not independent
+  detections. Widths below the arc resolution can reflect slit underfill.
+- The single-width model spans 0.6–4 times the local arc FWHM. The
+  alternative adds Hα wings to a core of 0.6–1.6 times the arc FWHM.
+  Gaussian σ values of 25, 40 and 60 Å and symmetric exponential
+  e-folding lengths of 30, 45 and 65 Å are rest-frame templates.
+  Both use a Gaussian arc response integrated across detector bins.
+  The comparison excludes sky bands, [O I] 6365, He I 6678 and [S II].
+  A similar fit with both shapes leaves the mechanism unresolved.
+  See [Huang & Chevalier](https://arxiv.org/abs/1712.01237) for physical
+  scattering profiles. Template widths are not wind velocities.
+- For the contrast, 300 paired noise draws use the fitted single-width
+  model and the maximum improvement across both shape grids. The 99th
+  percentile is a local review threshold. The trace, a five-column
+  contrast and a quadratic continuum must also exceed this reference.
+  These checks overlap. Missing cores, incomplete wings, grid boundaries,
+  uncertain placement or inadequate arc support can withhold a flag.
+  No correction for the redshift search, resampling covariance, PSF
+  mismatch or multiple exposures is implied.
+- Compare He II, C IV and Hβ windows across exposures and nights.
+  The excess uses a weighted linear continuum on both sides, propagating
+  its covariance and inflating it for poor sideband fits. Each window
+  requires complete valid core samples. The window names are hypotheses.
+  Check for blends and changes in resolution and slit position before
+  interpreting apparent evolution. Early high-ionisation lines that fade
+  support a [flash interpretation](https://arxiv.org/abs/2008.09986).
+  Neither a narrow Hα peak nor an exponential fit suffices by itself.
+
+The trace evidence JSON records the apertures, trial grids, counts,
+conditional covariance, sideband support and simulation settings.
+The corresponding NPZ contains full-mask spectra, uncertainties, model
+curves, retained bins and the joint null statistic. All fits use detector
+counts and topocentric vacuum wavelengths.
+
 ### Trace review
 
-Open **Host lines** and expand the cards under each exposure. The trace
+Open **Emission lines** and expand the cards under each exposure. The trace
 review runs automatically after the independent host search on unbinned
 Grism 4 products. It adapts the EFOSpec weak-line, geometry and paired-width
 diagnostics from revision `eb51ee7`. All distances use ALFOSC DET01 pixels.

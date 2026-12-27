@@ -1,17 +1,17 @@
 {% for f in s.frames if f.lines is defined or f.line_error is defined %}
 <div data-group="lines qc" id="host-lines-{{f.index}}">
 {% if f.line_error is defined %}
-<details><summary class="warn">{{f.raw.name}} · Host lines unavailable</summary><p>{{f.line_error}}</p></details>
+<details><summary class="warn">{{f.raw.name}} · Emission lines unavailable</summary><p>{{f.line_error}}</p></details>
 {% else %}
 {% set h=f.lines %}{% set r=h.record %}{% set q=h.summary %}
 {% set labels={'no_reliable_line_system':'No reliable system','insufficient_data':'Insufficient coverage','no_host_lines':'No significant peaks','spatially_inconsistent':'Spatial check failed','ambiguous':'Ambiguous systems'} %}
-<div class="flex"><h3>{{f.raw.name}} · Host lines</h3>
+<div class="flex"><h3>{{f.raw.name}} · Emission lines</h3>
 {% if q.z is not none %}
 <span class="badge bad">Provisional z = {{'%.5f'|format(q.z)}} · {{'Hα + [N II]' if q.groups==['Halpha_NII'] else q.groups|length|string+' groups'}}</span>
 {% else %}<span class="badge">{{labels.get(q.status,q.status)}}</span>{% endif %}</div>
 {% if q.placement %}<p class="warn">{{q.placement}} · Observed light only</p>{% endif %}
 {% if r.display=='trial' %}<p class="warn">Extraction mask trial · Diagnostic only</p>{% endif %}
-{{plot(h.figure,f.target+' / '+f.raw.name+' / Host emission','2D line search · '+q.trace)}}
+{{plot(h.figure,f.target+' / '+f.raw.name+' / Emission lines','2D line search · '+q.trace)}}
 <details><summary>Line fits and spatial origin</summary>
 {% if r.preview is defined %}<p>Native ±{{r.preview.radius_px|int}} px · {{r.preview.full_mask}} clean rows · {{r.preview.extract_only}} grey EXTRACT-only rows · {{r.preview.missing}} gaps. The model uses rectified fit samples. Native rows are for display only.</p>{% endif %}
 <p>Full mask · {{q.trace}} · ±{{r.spectral.aperture_search.selected_radius_pixels|int}} px · Arc FWHM {{'%.1f'|format(r.arc_fwhm_A)}} Å · RMS {{'%.3f'|format(r.arc_rms_px)}} px</p>

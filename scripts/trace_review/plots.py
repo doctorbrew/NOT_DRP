@@ -588,10 +588,100 @@ def groups(fig, slot, r, s):
         set_plotparams(ax, xticks=(10, 2), yticks=None)
 
 
+def emission(fig, slot, r, s):
+    grid = slot.subgridspec(5, 2, height_ratios=[0.85, 2.6, 2.6, 1.6, 2.5])
+    heading(
+        fig,
+        grid[0, :],
+        r,
+        [
+            Line2D([], [], color=".2", drawstyle="steps-mid", label="Data"),
+            Line2D([], [], color=BLUE, label="Single width"),
+            Line2D([], [], color=RED, label="Gaussian wings"),
+            Line2D([], [], color=RED, ls="--", label="Exponential wings"),
+        ],
+        HA + " + [N II] / seven-pixel apertures",
+    )
+    info = r["emission"]
+    w = s["w"]
+    center = 6564.61 * (1 + r["seed"])
+    for j, (name, title) in enumerate(
+        [
+            ("minus", "Negative flank"),
+            ("plus", "Positive flank"),
+            ("trace", "Trace"),
+            ("contrast", "Trace minus mean flank"),
+        ]
+    ):
+        fit = info["fits"][name]
+        k = "em_" + name
+        ax = fig.add_subplot(grid[1 + j // 2, j % 2])
+        y, err = s[k], s[k + "_err"]
+        region = abs(w - center) < 112
+        x = w[region]
+        ax.step(x, y[region], where="mid", color=".2", lw=1.5)
+        ax.fill_between(
+            x, (y - err)[region], (y + err)[region], step="mid", color=".5", alpha=0.2
+        )
+        for c in (6549.86, 6564.61, 6585.27):
+            ax.axvline(c * (1 + r["seed"]), color=".46", ls=":", lw=1)
+        if "best" in fit:
+            for suffix, color, ls in [
+                ("_narrow", BLUE, "-"),
+                ("_gaussian", RED, "-"),
+                ("_exponential", RED, "--"),
+            ]:
+                ax.plot(x, s[k + suffix][region], color=color, lw=2, ls=ls)
+            title += r" / $\Delta\chi^2 = %.1f$" % fit["delta"]
+        ax.set_title(title, fontsize=21)
+        ax.set_ylabel("Counts per pixel")
+        bands(ax, center - 110, center + 110)
+        set_plotparams(ax, xticks=(50, 10), yticks=None)
+        if j >= 2:
+            ax = fig.add_subplot(grid[3, j % 2])
+            ax.axhline(0, color=".5", lw=1)
+            if "best" in fit:
+                for suffix, color in [("_narrow", BLUE), ("_" + fit["best"], RED)]:
+                    ax.step(
+                        x,
+                        ((y - s[k + suffix]) / err)[region],
+                        where="mid",
+                        color=color,
+                        lw=1.6,
+                    )
+            ax.set_ylabel(r"Residual ($\sigma$)")
+            ax.set_xlabel(VAC)
+            bands(ax, center - 110, center + 110)
+            set_plotparams(ax, xticks=(50, 10), yticks=None)
+    for j, name in enumerate(("He II 4686", "C IV 5801/5812")):
+        ax = fig.add_subplot(grid[4, j])
+        c, left, right = info["windows"][name]
+        rest = w / (1 + r["seed"])
+        m = (rest >= left[0] - 5) & (rest <= right[1] + 5)
+        line = info["features"][name]["contrast"]
+        y = s["em_contrast"]
+        ax.step(rest[m], y[m], where="mid", color=".2", lw=1.6)
+        for lo, hi in (left, right):
+            ax.axvspan(lo, hi, color=".45", alpha=0.15, lw=0)
+        ax.axvline(c, color=".4", ls=":", lw=1.5)
+        if "continuum" in line:
+            a, b = line["continuum"]
+            ax.plot(rest[m], a + b * (rest[m] - c), color=".4", ls="--", lw=1.5)
+        else:
+            name += " / incomplete"
+        ax.set_title(name + " window / trace minus mean flank", fontsize=20)
+        ax.set_xlim(left[0] - 5, right[1] + 5)
+        ax.set_xlabel(r"Conditional rest wavelength (\AA)")
+        ax.set_ylabel("Counts per pixel")
+        set_plotparams(ax, xticks=(50, 10), yticks=None)
+
+
 def panels(r):
     yield "Detector", detector, 10
     if r["seed"] is not None:
         yield "Halpha", shapes, 10
+        if "best" in r.get("emission", {}).get("fits", {}).get("contrast", {}):
+            yield "Emission", emission, 16
         if r.get("slit", {}).get("slices"):
             yield "Slit", along_slit, 14
         if any(

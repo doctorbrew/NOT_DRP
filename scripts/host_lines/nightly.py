@@ -191,7 +191,7 @@ def diagnostics(frames, dest, day, issues):
             reports[name] = dict(
                 status="unavailable", reason=str(exc), accepted_redshift=None
             )
-            issues.append(f"{name} · Host lines unavailable. {exc}")
+            issues.append(f"{name} · Emission lines unavailable. {exc}")
     if len(items) > 1:
         for i in range(0, len(items), 4):
             chunk = items[i : i + 4]

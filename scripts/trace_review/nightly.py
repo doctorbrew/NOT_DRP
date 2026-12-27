@@ -97,6 +97,8 @@ def render(frame, frames, root, folder, code):
         status=r["broad"]["status"],
         reason=r["broad"].get("summary", r["broad"]["reason"]),
         windows=r["broad"].get("windows"),
+        emission_review=r.get("emission", {}).get("summary"),
+        central_wings=r.get("emission", {}).get("candidate", False),
         along_slit=r.get("slit", {}).get("reason"),
         asymmetry=r.get("slit", {}).get("asymmetry"),
         broad_validation=r["broad"].get("validation"),

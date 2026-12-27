@@ -1,6 +1,7 @@
 {% if f.trace_error is defined %}<details><summary class="warn">Trace review unavailable</summary><p>{{f.trace_error}}</p></details>
 {% elif f.trace_review is defined %}
 {% set tr=f.trace_review.record %}{% set folder=f.trace_review.folder %}{% set b=tr.broad %}
+{% if tr.emission is defined %}{% include 'nightly_emission.html' %}{% endif %}
 {% set slit=tr.get('slit',{}) %}
 {% if slit.get('slices') %}
 <details><summary>Hα along the slit · {{slit.reason}}</summary>

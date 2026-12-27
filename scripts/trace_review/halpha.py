@@ -7,7 +7,7 @@ Repeat the *whole* grid on simulated spectra, conditional on the seed.
 
 from itertools import product
 import numpy as np
-from scipy.special import ndtr
+from scipy.special import ndtr, log_ndtr
 from . import clear_sky, pixel_edges, GROUPS
 
 REST = np.array(GROUPS["Halpha_NII"][0])
@@ -15,6 +15,18 @@ REST = np.array(GROUPS["Halpha_NII"][0])
 
 def gaussian(edges, center, sigma):
     return np.diff(ndtr((edges - center) / sigma))
+
+
+def exponential(edges, center, scale, sigma):
+    """Pixel probabilities for a symmetric exponential convolved with Gaussian LSF."""
+    # Average the CDF of Gaussian + Exp(scale) and its reflection.
+    u = (edges - center) / sigma
+    a = sigma / scale
+
+    def tail(x):
+        return np.exp(0.5 * a**2 - a * x + log_ndtr(x - a))
+
+    return np.maximum(0, np.diff(ndtr(u) + 0.5 * (tail(-u) - tail(u))))
 
 
 def compare(
@@ -28,11 +40,17 @@ def compare(
     window=235.0,
     widths=(25.0, 40.0, 60.0),
     absorption=False,
+    profile="gaussian",
+    exclude_helium=False,
+    flexible_core=False,
     draws=0,
     seed=19093,
     residuals=None,
 ):
-    """Gaussian arc proxy convolved in quadrature. Widths are rest sigma in A."""
+    """Widths are rest Gaussian sigma or exponential e-folding length in Å."""
+    if profile not in ("gaussian", "exponential"):
+        raise ValueError("Unknown wing shape")
+    is_exp = profile == "exponential"
     w, y, error = map(np.asarray, (w, y, error))
     edges = pixel_edges(w)
     if not (
@@ -53,6 +71,8 @@ def compare(
         keep &= abs(w - c * (1 + z)) > 1.5 * lsf
     # [O I] 6365 can enter the outer blue continuum.
     keep &= abs(w - 6365.54 * (1 + z)) > 1.5 * lsf
+    if exclude_helium:
+        keep &= abs(w - 6679.99 * (1 + z)) > 1.5 * lsf
     side = [int(np.sum(keep & (d * s > 95))) for s in (-1, 1)]
     regions = [abs(d) <= lsf / 2] + [(d * s > 38) & (d * s < 95) for s in (-1, 1)]
     coverage = [float(np.sum(keep & m) / max(1, np.sum(m))) for m in regions]
@@ -74,13 +94,16 @@ def compare(
         degree=degree,
         window_A=window,
         absorption_trial=absorption,
-        rest_sigmas_A=list(widths),
+        wing_profile=profile,
+        helium_mask=exclude_helium,
         side_samples=side,
         coverage=coverage,
         intrinsic_fwhm_kms=None,
         accepted_broad=None,
     )
-    if min(widths) * (1 + z) * 2.355 < 1.6 * lsf:
+    out["rest_scales_A" if is_exp else "rest_sigmas_A"] = list(widths)
+    fwhm_factor = 2 * np.log(2) if is_exp else 2.355
+    if min(widths) * (1 + z) * fwhm_factor < 1.6 * lsf:
         return dict(out, reason="Broad grid overlaps narrow model"), dict(used=keep)
     if min(side) < 4 or coverage[0] < 0.7 or keep.sum() < 26:
         return dict(out, reason="Incomplete core or continuum"), dict(used=keep)
@@ -88,6 +111,12 @@ def compare(
 
     def line(center, sigma):
         return gaussian(edges, center, sigma)[keep]
+
+    def wing(c, width):
+        scale = width * (1 + z)
+        if is_exp:
+            return exponential(edges, c, scale, lsf / 2.355)[keep]
+        return line(c, np.hypot(scale, lsf / 2.355))
 
     X = np.vander(d[keep] / window, degree + 1, increasing=True)
     if absorption:
@@ -99,15 +128,22 @@ def compare(
     matrices = []
     params = []
     offsets = np.linspace(-0.4, 0.4, 9) * lsf
-    scales = np.linspace(0.6, 1.6, 11)
+    # For spatial contrasts allow a single intermediate-width blend as the
+    # null. A hard upper bound at 1.6 LSF can itself favour two components.
+    scales = np.linspace(0.6, 4.0, 35) if flexible_core else np.linspace(0.6, 1.6, 11)
+    out["core_scale_range"] = [float(scales[0]), float(scales[-1])]
     for shift, scale in product(offsets, scales):
         c = REST * (1 + z + shift / REST[1])
         narrow = [line(t, lsf * scale * t / c[1] / 2.355) for t in c]
         columns = [narrow[1], narrow[0] / 3 + narrow[2]]
         for width in (0, *widths):
+            # The flexible null may itself be broad. In a two-component
+            # fit retain a distinct, resolution-scale core and wider wings.
+            if flexible_core and width and scale > 1.6:
+                continue
             profiles = columns.copy()
             if width:
-                profiles.append(line(c[1], np.hypot(width * (1 + z), lsf / 2.355)))
+                profiles.append(wing(c[1], width))
             for active in product((False, True), repeat=2):
                 use = (*active, True) if width else active
                 matrix = np.column_stack([X] + [p for p, t in zip(profiles, use) if t])
@@ -147,9 +183,12 @@ def compare(
             observed_narrow_fwhm_A=float(lsf * scale),
             center_shift_A=float(shift),
             grid_edge=bool(
-                scale in (scales[0], scales[-1]) or shift in (offsets[0], offsets[-1])
+                scale in (scales[0], scales[-1])
+                or (flexible_core and width and np.isclose(scale, 1.6))
+                or shift in (offsets[0], offsets[-1])
             ),
-            broad_rest_sigma_A=width or None,
+            broad_rest_sigma_A=width if width and not is_exp else None,
+            exponential_rest_scale_A=width if width and is_exp else None,
             counts_Ha_NII6585_broad=amps.tolist(),
             chi2=chi2,
             active=list(use),
@@ -159,6 +198,10 @@ def compare(
         for key, val in [(name, model * e), (name + "_residual", data - model)]:
             samples[key] = np.full(len(w), np.nan)
             samples[key][keep] = val
+    # Profile out H-alpha, the continuum and kinematics again without [N II].
+    # A conditional improvement, not an independent detection of both lines.
+    no_nitrogen = [j for j, p in enumerate(params) if not p[3][1]]
+    out["delta_chi2_nii"] = float(scores0[best[1]] - scores0[no_nitrogen].max())
     out["delta_chi2"] = float(scores0[best[1]] - scores0[best[0]])
     out["reason"] = (
         "Incomplete wing coverage"
@@ -187,12 +230,12 @@ def compare(
         cutoff = float(np.quantile(false, 0.95))
         tests = []
         for width in widths:
-            profile = line(center, np.hypot(width * (1 + z), lsf / 2.355)) / e
-            counts = 10 / np.linalg.norm(profile)
-            injected = delta(null + counts * profile[:, None])
+            template = wing(center, width) / e
+            counts = 10 / np.linalg.norm(template)
+            injected = delta(null + counts * template[:, None])
             tests.append(
                 dict(
-                    rest_sigma_A=width,
+                    **{"rest_scale_A" if is_exp else "rest_sigma_A": width},
                     injected_counts=float(counts),
                     fraction_above_null95=float(np.mean(injected > cutoff)),
                 )

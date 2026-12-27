@@ -12,6 +12,7 @@ from . import (
     comparison,
     companion,
     halpha,
+    emission,
     slit,
     display,
     GROUPS,
@@ -211,6 +212,7 @@ def followup(a, e, r, samples, other, host, lsf_w, lsf_values):
     r.update(
         lsf_A=lsf, local_arc_samples=len(local), groups=spatial(a, e, z, lsf, samples)
     )
+    r["emission"] = emission.measure(e, r, samples)
     morphology = r
     beta = host.get("point", {}).get("beta")
     proxy = r["inputs"].get("wide_seeing")

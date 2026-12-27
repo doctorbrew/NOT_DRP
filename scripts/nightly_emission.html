@@ -1,0 +1,25 @@
+{% set em=tr.emission %}{% set contrast=em.fits.contrast %}
+<details><summary>Hα wings and flash features · {{em.summary}}</summary>
+{% if contrast.best is defined %}
+{{plot(folder/'Emission',f.raw.name+' / Hα and flash features','Trace and adjacent emission · Conditional line positions')}}
+{% endif %}
+<p>{{tr.basis}} · z = {{'%.5f'|format(tr.seed)}} · {{'%.1f'|format(tr.lsf_A)}} Å arc FWHM. Seven pixels per aperture. Contrast = trace − mean of both flanks. Seeing and host gradients can affect all three.</p>
+<div class="scroll"><table><thead><tr><th>Aperture (px)</th><th>Gaussian Δχ²</th><th>Exponential Δχ²</th><th>Core Hα</th><th>[N II] 6585</th><th>Hα wings</th><th>[N II] Δχ²</th><th>Fit check</th></tr></thead><tbody>
+{% for key,title in [('minus','−10 to −4'),('trace','−3 to +3'),('plus','+4 to +10'),('contrast','Contrast')] %}
+{% set t=em.fits[key] %}<tr><td>{{title}}</td>
+{% if t.best is defined %}
+{% for shape in ['gaussian','exponential'] %}<td>{{'%.1f'|format(t.tests[shape].delta_chi2)}}{{' *' if shape==t.best and t.delta>0 else ''}}</td>{% endfor %}
+{% for v in t.counts %}<td>{{'%.0f'|format(v) if v>0 else 'at zero'}}</td>{% endfor %}
+<td>{{'%.1f'|format(t.nii_delta)}}</td><td>{{t.reason|default('Local fit')}}</td>
+{% else %}<td colspan="7">{{t.reason}}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+<p>* Lower χ² model · Integrated counts. The single-width fit ties Hα and [N II] (3:1 doublet). The wing fits add Hα only. [N II] Δχ² tests removal of the doublet with a refit. Dotted lines mark the blend. Red residuals use the better wing fit.</p>
+{% if contrast.best is defined %}{% set model=contrast.tests[contrast.best] %}
+<p>Contrast · {{model.windows.blue.used}}/{{model.windows.blue.total}} blue and {{model.windows.red.used}}/{{model.windows.red.total}} red wing samples · Local 99th percentile {{'%.1f'|format(contrast.null99)}} from {{model.simulations.draws}} single-width trials across both shapes.
+{% for key,t in em.checks.items() %}{{'Curved continuum' if key=='curved' else 'Five pixels'}} Δχ² {{'%.1f'|format(t.delta_chi2) if t.delta_chi2 is defined else '—'}}{{' · ' if not loop.last else '.'}}{% endfor %}</p>
+{% endif %}
+<div class="scroll"><table><thead><tr><th>Window S/N</th><th>Negative flank</th><th>Trace</th><th>Positive flank</th><th>Contrast</th></tr></thead><tbody>
+{% for line,row in em.features.items() %}<tr><td>{{line}}</td>{% for key in ['minus','trace','plus','contrast'] %}<td>{{'%+.1f'|format(row[key].snr) if row[key].snr is defined else '—'}}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+<p>Grey sidebands define the continuum. Window excesses can include blends. Check repeat exposures and fading high-ionisation features before attributing light to flash ionisation. Neither wing shape establishes electron scattering.</p>
+</details>
