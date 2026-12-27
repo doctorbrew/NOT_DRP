@@ -289,6 +289,37 @@ def match_trace(frame, h, core):
     return matches[0]
 
 
+def wide_seeing(visit, cache, raw):
+    """Independent, binned-field seeing proxy for spatial checks only."""
+    filename = visit.get("wide")
+    if not filename or Path(filename).name != filename or visit["status"] != "INSIDE":
+        raise ValueError("No verified wide acquisition")
+    path = next((p for p in visit["files"] if p.name == visit["stem"] + "_wide.fits"), None)
+    if path is None:
+        raise ValueError("Missing wide registration")
+    image, h = fits.getdata(path, header=True)
+    original = fits.getheader(raw / filename)
+    op = fits.getheader(raw / visit["open"])
+    age = (Time(op["DATE-OBS"]) - Time(original["DATE-OBS"])).sec
+    if (h["FILENAME"] != filename or original["FILENAME"] != filename
+            or h["DATE-OBS"] != original["DATE-OBS"] or not 0 < age < 600
+            or original["TCSTGT"] != op["TCSTGT"] or original["ALAPRTNM"] != "Open"
+            or original["DETXBIN"] != 2 or original["DETYBIN"] != 2):
+        raise ValueError("Wide acquisition mismatch")
+    w = WCS(h).celestial
+    scale = 3600 * np.linalg.norm(w.pixel_scale_matrix, axis=0)
+    if not np.allclose(scale, 2 * visit["scale_as_pix"], rtol=.01):
+        raise ValueError("Wide plate scale mismatch")
+    gaia = cache / ("%.8f_%.8f_gaia.csv" % (visit["ra_deg"], visit["dec_deg"]))
+    xy = gaia_pixels(w, h, read_gaia(gaia.read_bytes()))
+    info, _ = measure_seeing(image, xy[np.isfinite(xy).all(axis=1)], scale.mean())
+    sampling = float(info["seeing_as"] / scale.mean())
+    if sampling < 2 or not 1.5 <= info["beta"] <= 10:
+        raise ValueError("Undersampled or poorly constrained wide PSF")
+    return dict(info, filename=filename, age_s=float(age), sampling_px=sampling,
+                airmass=float(original["AIRMASS"]))
+
+
 def acquisition_psf(visit, cache, raw):
     name = visit["open"]
     if Path(name).name != name or visit["status"] not in ("INSIDE", "OUTSIDE"):

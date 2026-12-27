@@ -185,7 +185,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% if v.figure %}{{plot(v.figure,s.name+' / Acquisition')}}{% endif %}
 <details><summary>Astrometry and files{% if v.warnings %} <span class="warn">· Check acquisition</span>{% endif %}</summary>
 <p>Science frames · {{v.science}}</p>
-{% if v.gaia_n is defined %}<p>Gaia DR3 · {{v.gaia_n}} matches · radial RMS {{'%.3f'|format(v.gaia_radial_rms_as)}}″ · {{v.position_source}} cross</p>
+{% if v.gaia_n is defined %}<p>Gaia DR3 · {{v.registration|default('direct')}} · {{v.gaia_n}} matches{% if v.transfer_n is defined %} on wide frame · {{v.transfer_n}} ties · {{v.direct_checks}} direct checks{% endif %} · radial RMS {{'%.3f'|format(v.gaia_radial_rms_as)}}″ · {{v.position_source}} cross</p>
 {% if v.n_ztf and v.median_ra_deg is defined and v.median_dec_deg is defined %}<p>{{v.centroid_source|default('ZTF')}} median · RA {{'%.7f'|format(v.median_ra_deg)}}° · Dec {{'%+.7f'|format(v.median_dec_deg)}}°</p>{% endif %}{% endif %}
 {% if v.files %}<div class="links">{% for p in v.files %}{{file(p)}}{% endfor %}</div>{% endif %}
 {% if v.warnings %}<p class="warn">{{v.warnings}}</p>{% endif %}</details></div>

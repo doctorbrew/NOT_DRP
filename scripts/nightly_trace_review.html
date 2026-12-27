@@ -6,12 +6,17 @@
 <details><summary>Hα along the slit · {{slit.reason}}</summary>
 {{plot(folder/'Slit',f.raw.name+' / Hα along the slit','Continuum-subtracted core · Seven 5 px slices')}}
 <p>Signed DET01 offsets along the slit · 1 px = {{'%.3f'|format(tr.scale_as)}}″. Dashed vertical lines bound the blended core. Open circles require the EXTRACT trial. Grey bands are excluded.</p>
+{% if slit.asymmetry is defined %}
+{% set a=slit.asymmetry %}
+<p>Positive minus negative flank · {{'%+.1f ± %.1f counts (%+.1fσ)'|format(a.difference,a.sigma,a.snr)}}{% if a.relative_snr is not none %} · Relative to continuum {{'%+.1fσ'|format(a.relative_snr)}}{% endif %}</p>
+{% if f.trace_review.flank_repeat is defined %}<p>{{f.trace_review.flank_repeat}} · Detector coordinates only. The blend can include a neighbour.</p>{% endif %}
+{% endif %}
 {% if slit.flanks %}
 <div class="scroll"><table><thead><tr><th>Flank (px)</th><th>Matched columns</th><th>Line S/N</th><th>Excess vs seeing</th><th>Excess vs continuum</th></tr></thead><tbody>
 {% for a in slit.flanks %}<tr><td>{{'−10 to −4' if a.side<0 else '+4 to +10'}}</td><td>{{a.columns}}</td><td>{{'%.2f'|format(a.line_snr)}}</td>
 {% for v in [a.psf_excess_snr,a.continuum_excess_snr] %}<td>{{'%+.2fσ'|format(v) if v is not none else '—'}}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>
-<p>{% if slit.seeing_px %}Acquisition seeing proxy {{'%.2f'|format(slit.seeing_px)}} px · FWHM ±15% · Centring ±0.5 px. {% endif %}A flank excess can include [N II] or neighbouring light. Shared sky and PSF systematics are excluded.</p>
+<p>{% if slit.seeing_px %}{{slit.proxy|default('Acquisition')}} seeing proxy {{'%.2f'|format(slit.seeing_px)}} px · FWHM ±15% · Centring ±0.5 px. {% endif %}A flank excess can include [N II] or neighbouring light. Shared sky and PSF systematics are excluded.</p>
 {% endif %}
 <div class="scroll"><table><thead><tr><th>Offset (px)</th><th>Columns</th><th>Core counts</th><th>S/N</th>{% if slit.trial is defined %}<th>EXTRACT trial S/N</th>{% endif %}</tr></thead><tbody>
 {% for a in slit.slices %}<tr><td>{{'%+.1f'|format(a.offset_px)}}</td><td>{{a.valid_columns}}/{{slit.slice_width_px}}</td>
@@ -28,6 +33,9 @@
 {% if b.delta_chi2 is defined %}
 <p>Observed narrow FWHM {{'%.1f'|format(b.narrow.observed_narrow_fwhm_A)}} Å{{' (grid edge)' if b.narrow.grid_edge else ''}} · Δχ² {{'%.2f'|format(b.delta_chi2)}} · 95th percentile {{'%.2f'|format(b.simulations.null95)}} from {{b.simulations.draws}} narrow-only trials.</p>
 {% else %}<p>{{b.reason}}. Each fitted row needs a complete ±10 px aperture after rectification.</p>{% endif %}
+{% if b.validation is defined and b.validation.recovery_min is defined %}
+<p>{{b.validation.summary}} · {{b.validation.off_trace_controls}} off-trace controls · Minimum recovery {{'%.0f%%'|format(100*b.validation.recovery_min)}} for injected S/N 10. Local tests only.</p>
+{% endif %}
 {% if f.trace_review.repeat_check is defined %}<p>Repeat check · {{f.trace_review.repeat_check}}</p>{% endif %}
 {% endif %}
 </details>

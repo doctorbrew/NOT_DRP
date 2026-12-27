@@ -8,10 +8,12 @@ import sys
 import click
 
 if __package__:
-    from .alfosc_qc import check_dataset, check_trace
+    from .sky_retry import retry
+    from .alfosc_qc import SkyFailure, check_dataset, check_trace
     from .acquisition import automatic
 else:
-    from alfosc_qc import check_dataset, check_trace
+    from sky_retry import retry
+    from alfosc_qc import SkyFailure, check_dataset, check_trace
     from acquisition import automatic
 
 
@@ -74,11 +76,12 @@ else:
 @click.option('--boxcar-radius', type=click.Choice(['1.5', '2.5']),
               help='Boxcar extraction radius in arcsec. Leave unset for the instrument default.')
 @click.option('--sky-regions', help='Reviewed sky ranges in slit percent, e.g. 5:42,58:95.')
+@click.option('--no-sky-retry', is_flag=True, help='Stop after the first failed automatic sky fit.')
 @click.option('--no-acquisition', is_flag=True, help='Skip nightly acquisition QA.')
 @click.option('--offline', is_flag=True, help='Use cached acquisition references only.')
 @logged('Checked extraction', 'dataset', auto_open=True)
 def main(dataset, spat, radius, check_only, sky_regions, sky_spacing, boxcar_radius,
-         no_acquisition, offline):
+         no_acquisition, offline, no_sky_retry=False):
     """Reduce a generated Grism 4 dataset and verify its extracted spectra."""
     if check_only and (sky_regions is not None or sky_spacing is not None or boxcar_radius is not None):
         raise click.UsageError('Sky settings require a new reduction')
@@ -92,7 +95,16 @@ def main(dataset, spat, radius, check_only, sky_regions, sky_spacing, boxcar_rad
                     click.echo('Acquisition QA requires one raw data path', err=True)
             run_dataset(dataset, sky_regions, float(sky_spacing) if sky_spacing else None,
                         float(boxcar_radius) if boxcar_radius else None)
-        for raw, (path, trace, sn) in check_dataset(dataset, spat, radius).items():
+        try:
+            checked = check_dataset(dataset, spat, radius)
+        except SkyFailure as exc:
+            if (check_only or no_sky_retry or '-STD-' in dataset.name
+                    or any(v is not None for v in (sky_regions, sky_spacing, boxcar_radius))):
+                raise
+            click.echo(f'{exc}. Checking whether a single sky retry is possible.', err=True)
+            checked = retry(dataset, spat, radius, exc, run_dataset, check_dataset)
+            click.echo('Sky retry passed extraction checks. Review sky and flux before use.', err=True)
+        for raw, (path, trace, sn) in checked.items():
             click.echo(f'{raw} -> {path} {trace} median S/N {sn:.2f}')
     except (OSError, KeyError, ValueError, TypeError) as exc:
         raise click.ClickException(str(exc)) from exc

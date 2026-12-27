@@ -183,12 +183,14 @@ def _extent(packet, x, fw, beta):
             for shift in (-0.5, 0, 0.5)
             for scale in (0.85, 1.0, 1.15)
         ]
+    sides_data = []
     for sign in (-1, 1):
         m = paired & (d * sign >= 4) & (d * sign <= 10)
         if m.sum() < 5:
             return dict(result, reason="Incomplete matched flanks")
         yf = y[m].sum()
         vf = v[m].sum()
+        sides_data.append((yf, vf, c[m].sum(), vc[m].sum()))
         entry = dict(
             side=sign,
             columns=int(m.sum()),
@@ -219,6 +221,17 @@ def _extent(packet, x, fw, beta):
                 (yf * cc - yc * cf) / np.sqrt(variance)
             )
         result["flanks"].append(entry)
+    # Symmetric, disjoint columns. Include the negative line-continuum
+    # covariance in the contrast of line/continuum ratios.
+    (a, va, ca, vca), (b, vb, cb, vcb) = sides_data
+    asym = dict(difference=float(b-a), sigma=float(np.sqrt(va+vb)),
+                snr=float((b-a)/np.sqrt(va+vb)), relative_snr=None)
+    if ca > 5*np.sqrt(vca) and cb > 5*np.sqrt(vcb):
+        variance = (ca**2*vb + cb**2*va + b**2*vca + a**2*vcb
+                    + 2*ca*a*vcb + 2*cb*b*vca)
+        if variance > 0:
+            asym["relative_snr"] = float((b*ca-a*cb)/np.sqrt(variance))
+    result["asymmetry"] = asym
     if not fw:
         return dict(result, reason="No acquisition PSF proxy")
     sides = [
@@ -303,6 +316,7 @@ def measure(a, r, samples, beta=None):
         scope="Blended core only. Diagonal noise plus local continuum covariance. Shared sky and PSF systematics omitted.",
     )
     if result["trace_drift_px"] > 0.5:
+        result.pop("asymmetry", None)
         result.update(
             status="inconclusive", reason="Trace drifts across continuum window"
         )

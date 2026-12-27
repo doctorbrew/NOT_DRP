@@ -171,13 +171,25 @@ BOX, 2D sky residuals and the spatial profile. The default boxcar radius
 comes from PypeIt. A better match to an archive alone does not establish
 a better extraction.
 
-If the sky fit fails, inspect the 2D frame and select object-free regions.
-For a failed science sky fit, first try `--sky-spacing 1.0` in a fresh
-directory with the original dataset. If the slit is heavily masked, add
-`--sky-regions 5:42,58:95` **only** if those slit percentages are clear of
-sources. These ranges were tested for one central target. The runner never
-guesses sky regions or overwrites an earlier attempt. Keep the failed logs
-and check the new sky residuals and traces before calibration.
+For centred science targets, a failed automatic extraction can trigger
+**one sky retry**. This applies to unbinned, single-slit 500-column windows
+with a nonpositive median S/N, excessive negative pixels, or a missing 1D
+spectrum with less than 20% sky support in the final captured pass.
+Standards, manual settings, `--check-only` and `--no-sky-retry` bypass it.
+
+The retry uses a 2.5″ boxcar radius and 0.6 px spacing. It starts with
+8–42% and 58–92% of the slit, excludes 30–70% if a trace is missing, and
+trims around other extracted traces. It requires at least 15% remaining
+on each side. The first products stay in the hidden sibling
+`.<dataset>-first`. A failed retry restores the first products and keeps
+any failed trial in `.<dataset>-failed-retry`. The nightly log flags a
+recovery and the selected regions are saved in
+`reduction-evidence/sky-retry.json`. Inspect the sky, spatial profile
+and red flux before using a recovery. Extended sources can contaminate
+both bands even when the extraction passes.
+
+For manual review, use a fresh directory and try `--sky-spacing 1.0`
+or supply measured clear slit percentages with `--sky-regions`.
 
 The checks require increasing optimal wavelengths, positive median S/N,
 at least 90% usable samples within 4000–9000 Å and coverage of at least

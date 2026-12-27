@@ -165,6 +165,10 @@ def initial_flags(frame):
         status = (frame["visit"] or {}).get("status", "UNAVAILABLE")
         if status != "INSIDE":
             flags.append("Placement " + status)
+    if isinstance(frame["spec"], Path) and (
+        frame["spec"].parent / "reduction-evidence" / "sky-retry.json"
+    ).is_file():
+        flags.append("Sky retry / review flux")
     if not frame["image"]:
         flags.append("Missing spec2d")
     if not frame["spec"]:
@@ -263,6 +267,12 @@ def review(root, day, frames, panels, cache, folder, issues):
                 )
             except errors as exc:
                 row["slit_loss_error"] = str(exc)
+                if status == "INSIDE" and visit.get("wide"):
+                    try:
+                        proxy = slit_losses.wide_seeing(visit, cache, f["raw"].parent)
+                        row["wide_seeing"] = proxy
+                    except errors as error:
+                        row["wide_seeing_error"] = str(error)
         if f["image"]:
             try:
                 path = wavelength.arc_path(root, f["image"])

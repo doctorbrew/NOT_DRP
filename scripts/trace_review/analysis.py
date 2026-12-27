@@ -211,7 +211,15 @@ def followup(a, e, r, samples, other, host, lsf_w, lsf_values):
     r.update(
         lsf_A=lsf, local_arc_samples=len(local), groups=spatial(a, e, z, lsf, samples)
     )
-    r["slit"] = slit.measure(a, r, samples, beta=host.get("point", {}).get("beta"))
+    morphology = r
+    beta = host.get("point", {}).get("beta")
+    proxy = r["inputs"].get("wide_seeing")
+    if proxy and not r.get("seeing_px") and not r["placement"]:
+        morphology = dict(r, seeing_px=proxy["fwhm_px"])
+        beta = proxy["beta"]
+    r["slit"] = slit.measure(a, morphology, samples, beta=beta)
+    if morphology is not r:
+        r["slit"]["proxy"] = "Binned wide acquisition"
     # A trial-only seed may locate a diagnostic window but cannot qualify a pair.
     if hypotheses and basis != "Extraction-mask trial seed":
         try:
@@ -328,6 +336,7 @@ def followup(a, e, r, samples, other, host, lsf_w, lsf_values):
                 status="inconclusive", reason="Seed, placement or resolution uncertain"
             )
     r["broad"]["summary"] = halpha.explain(r["broad"])
+    r["broad"]["validation"] = halpha.validate_trials(r["broad_trials"])
     if basis == "Extraction-mask trial seed" and r["extract_bit"]:
         relaxed = dict(a, mask=np.where(a["mask"] == 256, 0, a["mask"]))
         t = search.extract_2d_line_spectrum(relaxed, radius=10)

@@ -195,7 +195,24 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
             n_ztf=len(pts),
         )
         if stars is not None:
-            fit, scale, n, rms = geom.solve(o, wo, op, stars, origin)
+            try:
+                fit, scale, n, rms = geom.solve(o, wo, op, stars, origin)
+                stats["registration"] = "direct"
+            except (ValueError, RuntimeError):
+                try:
+                    fit, scale, n, rms = geom.solve(o, wo, op, stars, origin, deep=True)
+                    stats["registration"] = "deep"
+                except (ValueError, RuntimeError):
+                    if wide is None:
+                        raise
+                    d, w, _ = geom.frame(raw / wide["FILENAME"])
+                    wf, _, nw, rw = geom.solve(d, w, wide, stars, origin)
+                    fit, scale, ties, rms, checks, delta = geom.transfer(
+                        o, wo, op, stars, origin, d, wf, rw
+                    )
+                    n = nw
+                    stats.update(registration="wide transfer", transfer_n=ties,
+                                 direct_checks=checks, transfer_delta_as=delta)
             stats.update(gaia_n=n, gaia_radial_rms_as=rms)
     except Exception as exc:
         warnings.append(f"Sky registration failed ({exc})")
@@ -225,6 +242,8 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
         if direct is not None:
             stats["fit_cross_as"] = delta + (direct - shift)[1] * scale
         reasons = []
+        if stats.get("registration") == "wide transfer":
+            reasons.append("Indirect registration via wide acquisition")
         if direct is None or np.linalg.norm(direct - shift) * scale > 0.25:
             reasons.append("Unconfirmed pointing shift")
         if abs(abs(delta) - width / 2) <= max(0.25, 2 * rms):

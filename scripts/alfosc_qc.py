@@ -5,6 +5,13 @@ import numpy as np
 from astropy.io import fits
 
 
+class SkyFailure(ValueError):
+    """Potentially recoverable after a complete automatic reduction."""
+    def __init__(self, message, missing=()):
+        super().__init__(message)
+        self.missing = missing
+
+
 def optical(wave, good):
     """Require coverage across the band, including when entire rows are missing."""
     use = (wave >= 4000) & (wave < 9000)
@@ -27,11 +34,11 @@ def check_trace(hdu, standard=False):
     pixel_sn = counts[use] * np.sqrt(ivar[use])
     sn = np.median(pixel_sn)
     if not np.isfinite(sn) or sn <= (10 if standard else 0):
-        raise ValueError(f'Check extraction, median S/N {sn:.2f}')
+        raise SkyFailure(f'Check extraction, median S/N {sn:.2f}')
     # An oscillating sky fit can have a positive median despite large negative troughs.
     negative = np.mean(pixel_sn < -5)
     if negative > .10:
-        raise ValueError(f'Check sky subtraction, {negative:.1%} of optical pixels below -5 sigma')
+        raise SkyFailure(f'Check sky subtraction, {negative:.1%} of optical pixels below -5 sigma')
     if standard:
         sky = np.asarray(data['OPT_COUNTS_SKY']).ravel()[use]
         ratio = np.median(np.abs(sky)) / np.median(counts[use])
@@ -69,7 +76,7 @@ def check_dataset(dataset, spat, radius):
             found[raw] = (path, trace.name, sn)
     missing = set(expected) - found.keys()
     if missing:
-        raise ValueError('Missing spec1d for ' + ', '.join(sorted(missing)))
+        raise SkyFailure('Missing spec1d for ' + ', '.join(sorted(missing)), missing)
     return found
 
 

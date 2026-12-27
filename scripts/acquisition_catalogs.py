@@ -29,7 +29,8 @@ def cached(path, offline, fetch, decode, *, refresh=False):
 
 
 def get(url, **kwargs):
-    response = requests.get(url, timeout=(5, 20), **kwargs)
+    kwargs.setdefault("timeout", (5, 20))
+    response = requests.get(url, **kwargs)
     response.raise_for_status()
     return response
 
@@ -44,7 +45,7 @@ def position(ra, dec):
 FINK_URL = "https://api.ztf.fink-portal.org/api/v1/objects"
 ZTF_ID = re.compile(r"ZTF\d{2}[a-z]{7}", re.I)
 TNS_ID = re.compile(r"(?:AT|SN)\s*(\d{4}[a-zA-Z]+)", re.I)
-REFERENCE_POLICY = "fink-valid-positive-v1+tns-v1"
+REFERENCE_POLICY = "fink-valid-positive-v1+tns-v1+gaia-v2"
 
 
 def fink_path(cache, target):
@@ -220,10 +221,25 @@ def gaia(ra, dec):
         "SELECT source_id,ra,dec,pmra,pmdec,phot_g_mean_mag FROM gaiadr3.gaia_source "
         f"WHERE 1=CONTAINS(POINT(ra,dec),CIRCLE({ra},{dec},0.09))"
     )
-    return get(
-        "https://gea.esac.esa.int/tap-server/tap/sync",
-        params={"REQUEST": "doQuery", "LANG": "ADQL", "FORMAT": "csv", "QUERY": query},
-    ).content
+    params = dict(REQUEST="doQuery", LANG="ADQL", FORMAT="csv", QUERY=query)
+    try:
+        return get("https://gea.esac.esa.int/tap-server/tap/sync", params=params).content
+    except requests.RequestException:
+        # Same Gaia release, columns and cone. GAVO uses ADQL 2.0 geometry.
+        params.update(MAXREC=100000, QUERY=(
+            "SELECT source_id,ra,dec,pmra,pmdec,phot_g_mean_mag FROM gaia.dr3lite "
+            f"WHERE 1=CONTAINS(POINT('ICRS',ra,dec),CIRCLE('ICRS',{ra},{dec},0.09))"
+        ))
+        data = get("https://dc.g-vo.org/tap/sync", params=params, timeout=(6, 50)).content
+        table = read_gaia(data)
+        from astropy.coordinates import SkyCoord
+
+        separation = SkyCoord(table["ra"], table["dec"], unit="deg").separation(
+            SkyCoord(ra, dec, unit="deg")
+        )
+        if not 0 < len(table) < 100000 or not np.all(separation.deg <= .090001):
+            raise ValueError("Invalid Gaia mirror cone")
+        return data
 
 
 def read_gaia(data):

@@ -30,11 +30,13 @@ def frame(path):
         return data, w, h
 
 
-def peaks(d):
+def peaks(d, *, deep=False):
     v = gaussian_filter(d, 1.8) - gaussian_filter(d, 12)
     sig = 1.4826 * np.median(abs(v))
-    y, x = np.where((maximum_filter(v, 13) == v) & (v > 5 * sig))
-    good = (x > 45) & (x < d.shape[1] - 45) & (y > 40) & (y < d.shape[0] - 40)
+    y, x = np.where((maximum_filter(v, 9 if deep else 13) == v)
+                    & (v > (3.5 if deep else 5) * sig))
+    mx, my = (14, 14) if deep else (45, 40)
+    good = (x > mx) & (x < d.shape[1] - mx) & (y > my) & (y < d.shape[0] - my)
     order = np.argsort(-v[y[good], x[good]])
     return np.c_[x[good], y[good]][order]
 
@@ -68,20 +70,70 @@ def gaia_pixels(w, h, gaia):
     return w.all_world2pix(np.c_[ra, dec], 0)
 
 
-def solve(d, w, h, gaia, origin):
+def _offset(stars, xy, limit, nstar):
+    offsets = (stars[:nstar, None, :] - xy[None, :, :]).reshape(-1, 2)
+    hist, b, _ = np.histogram2d(*offsets.T, bins=2*limit, range=[[-limit, limit]] * 2)
+    hist = gaussian_filter(hist, 1.5)
+    return b[np.asarray(np.unravel_index(hist.argmax(), hist.shape))] + 0.5
+
+
+def transfer(d, w, h, gaia, origin, wide, registered, wide_rms):
+    """Review-only translation from an independently Gaia-registered wide image."""
+    ref = w.all_world2pix([origin], 0)[0]
+    direct = gaia_pixels(w, h, gaia)
+    stars = peaks(d, deep=True)
+    field = peaks(wide, deep=True)
+    if min(len(stars), len(field), len(direct)) < 6:
+        raise ValueError("Too few field stars for transfer")
+    guess = _offset(stars, direct, 220, 180)
+
+    def project(p):
+        return w.all_world2pix(registered.all_pix2world(p, 0), 0)
+
+    def offsets(xy, source=None):
+        dist, j = cKDTree(stars).query(xy + guess)
+        # Reciprocal nearest neighbours only, outside the host.
+        _, k = cKDTree(xy + guess).query(stars)
+        use = (dist < 4) & (k[j] == np.arange(len(j))) & (np.linalg.norm(xy-ref, axis=1) > 15)
+        if not use.any():
+            raise ValueError("No common field stars")
+        obs = np.array([centroid(d, *p) for p in stars[j[use]]])
+        predicted = xy[use] if source is None else project(
+            [centroid(wide, *p) for p in source[use]]
+        )
+        delta = obs - predicted
+        good = np.linalg.norm(delta - np.median(delta, axis=0), axis=1) < 1.5
+        return delta[good]
+
+    ties = offsets(project(field), field)
+    check = offsets(direct)
+    if len(ties) < 6 or len(check) < 3:
+        raise ValueError("Insufficient independent Gaia or wide matches")
+    shift = np.median(ties, axis=0)
+    scale = 3600 * np.sqrt(abs(np.linalg.det(w.wcs.cd)))
+    rms = np.hypot(wide_rms, scale * np.sqrt(np.mean(np.sum((ties-shift)**2, axis=1))))
+    agreement = scale * np.linalg.norm(np.median(check, axis=0) - shift)
+    if not (rms <= .2 and agreement <= .2):
+        raise ValueError("Wide and direct registrations disagree or exceed 0.2 arcsec")
+    fit = w.deepcopy()
+    fit.wcs.crpix += shift
+    fit.wcs.set()
+    return fit, scale, len(ties), rms, len(check), agreement
+
+
+def solve(d, w, h, gaia, origin, *, deep=False):
     """Fit pixel coordinates as an affine function of the nominal TAN projection."""
     xy = gaia_pixels(w, h, gaia)
     ref = w.all_world2pix([origin], 0)[0]
-    s = peaks(d)
+    s = peaks(d, deep=deep)
     if len(s) < 6 or len(xy) < 6:
         raise ValueError("Too few field stars for registration")
-    offsets = (s[:80, None, :] - xy[None, :, :]).reshape(-1, 2)
-    hist, b, _ = np.histogram2d(*offsets.T, bins=200, range=[[-100, 100]] * 2)
-    hist = gaussian_filter(hist, 1.5)
-    guess = b[np.asarray(np.unravel_index(hist.argmax(), hist.shape))] + 0.5
+    # A previous pointing can leave the WCS more than 100 pixels off.
+    limit, nstar = (220, 180) if deep else (100, 80)
+    guess = _offset(s, xy, limit, nstar)
     dist, j = cKDTree(s).query(xy + guess)
     # Exclude the target and nearby host from the registration.
-    match = (dist < 6) & (np.linalg.norm(xy - ref, axis=1) > 15)
+    match = (dist < (4 if deep else 6)) & (np.linalg.norm(xy - ref, axis=1) > 15)
     chosen = np.flatnonzero(match)
     ranked = chosen[np.argsort(dist[chosen])]
     keep = np.unique(j[ranked], return_index=True)[1]
@@ -99,6 +151,15 @@ def solve(d, w, h, gaia, origin):
             use &= res < limit
     if np.linalg.norm(mat[:2] - np.eye(2)) > 0.04 or not np.isfinite(mat).all():
         raise ValueError("Implausible Gaia transformation")
+    if deep:
+        # Check that the target prediction does not depend on one star.
+        if np.linalg.matrix_rank(a[use]) < 3:
+            raise ValueError("Degenerate Gaia geometry")
+        leverage = np.sum(a[use] * np.linalg.pinv(a[use]).T, axis=1)
+        if np.max(leverage) >= 0.99 or np.sqrt(np.mean(
+            (res[use] / (1 - leverage))**2
+        )) > 1:
+            raise ValueError("Unstable Gaia leave-one-out fit")
     fit = w.deepcopy()
     fit.wcs.crpix = mat[2] + (w.wcs.crpix - 1 - ref) @ mat[:2] + 1
     fit.wcs.cd = w.wcs.cd @ np.linalg.inv(mat[:2].T)

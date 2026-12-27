@@ -215,6 +215,25 @@ diagnostics from revision `eb51ee7`. All distances use ALFOSC DET01 pixels.
   the adjacent continuum separately. The errors include continuum covariance
   but omit shared sky errors and PSF systematics. A flag alone cannot
   identify the emitting object or demonstrate extended line emission.
+- The signed difference uses the positive minus negative flank on matched
+  detector columns. The continuum comparison tests the difference in
+  line-to-continuum ratios when both continua exceed 5σ, including the
+  covariance from subtracting the fitted continuum. Repeat checks require
+  a common visit, consistent redshift seeds within 0.0015 and the same
+  sign at ≥3σ. Reversing the field orientation can reverse the sign.
+  These tests do not establish a physical origin.
+- If the final open frame cannot supply a PSF, a registered wide image
+  from the same visit can supply a separate spatial proxy for an inside
+  placement. It must precede the open exposure by less than ten minutes,
+  have consistent binning and scale, and give at least three consistent
+  stellar fits with median FWHM ≥2 binned pixels. This proxy is used only
+  in the along-slit comparison. It cannot trigger a flux correction.
+- The broad-base check reports the minimum recovery across injected
+  widths at fixed S/N 10 and counts complete off-trace controls.
+  Recovery below 90% is flagged for review. The JSON also records changes
+  in fitted narrow Hα counts across aperture, continuum and sky trials.
+  These are conditional sensitivity checks. A weak recovery cannot rule
+  out a broad component.
 - **Hα at the trace** compares narrow Hα and [N II] with the same model
   plus a nonnegative broad Hα profile on identical samples. The [N II]
   ratio is 3 to 1. Pixel-integrated Gaussians share a velocity shift.

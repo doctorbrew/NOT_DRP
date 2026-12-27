@@ -251,3 +251,32 @@ def explain(test):
         if test["narrow"]["counts_Ha_NII6585_broad"][0] <= 0:
             return "No narrow Hα component"
     return test["reason"]
+
+
+def validate_trials(trials):
+    """Audit the local model comparison without claiming a detection."""
+    fit = trials["nominal"]
+    if "simulations" not in fit:
+        return dict(summary=explain(fit))
+    sim = fit["simulations"]
+    recovery = min(t["fraction_above_null95"] for t in sim["injections"])
+    changes = {}
+    for key in ("nominal", "small", "wide", "seeing", "saved_sky", "curved"):
+        t = trials[key]
+        if "combined" not in t or min(t["coverage"]) < .75:
+            continue
+        baseline = t["narrow"]["counts_Ha_NII6585_broad"][0]
+        if baseline > 0:
+            changes[key] = 100 * (t["combined"]["counts_Ha_NII6585_broad"][0] / baseline - 1)
+    if fit["status"] == "inconclusive":
+        summary = explain(fit)
+    elif not sim["sky_residual_vectors"]:
+        summary = "No complete off-trace controls"
+    elif recovery < .9:
+        summary = "Weak injection recovery"
+    elif not {"nominal", "small", "wide", "saved_sky"} <= changes.keys():
+        summary = "Incomplete aperture or sky checks"
+    else:
+        summary = "Local controls available"
+    return dict(summary=summary, recovery_min=recovery, narrow_change_pct=changes,
+                off_trace_controls=sim["sky_residual_vectors"])

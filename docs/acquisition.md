@@ -80,6 +80,19 @@ that shift. The review thresholds are provisional. A shift disagreement
 over 0.25 arcsec, proximity to an edge within the larger of 0.25 arcsec
 and twice the Gaia RMS, or conflicting inclusion tests require inspection.
 
+If the initial fit fails, a second search includes fainter peaks (3.5σ)
+and offsets up to 220 pixels. It retains the six-star minimum and 0.2″
+radial RMS limit. It rejects high-leverage stars and solutions with
+leave-one-out RMS above one pixel. A final option transfers the WCS
+from the preceding Gaia-registered wide frame using a translation only.
+It requires six reciprocal image matches, three direct Gaia checks,
+combined RMS ≤0.2″ and agreement within 0.2″. A transfer always yields
+**REVIEW**. It cannot certify placement or supply slit losses.
+
+When the ESA Gaia request fails, the online lookup retries the same
+0.09° Gaia DR3 cone at Heidelberg's GAVO service and checks its bounds.
+Offline runs continue to require cached data.
+
 ## Public centroid and catalogue cross-check
 
 For exact ZTF names the pipeline queries the

@@ -15,6 +15,14 @@ def inputs_for(frame, frames, root, code):
     if any(inputs[k] != host["inputs"][k] for k in ("image", "spec")):
         raise ValueError("Host parent changed")
     inputs.update(host=frame["lines"]["summary"]["sha256"], code=code)
+    proxy = frame.get("checks", {}).get("wide_seeing")
+    if proxy and not host["placement"] and "point" not in host:
+        inputs["wide_seeing"] = dict(
+            filename=proxy["filename"], stars=len(proxy["stars"]),
+            sampling_px=proxy["sampling_px"], beta=proxy["beta"],
+            fwhm_px=proxy["seeing_as"] / host["scale_as"]
+            * (frame["airmass"] / proxy["airmass"]) ** .6,
+        )
     try:
         arc = calibration.arc_path(root, frame["image"])
     except (ValueError, KeyError):
@@ -90,6 +98,8 @@ def render(frame, frames, root, folder, code):
         reason=r["broad"].get("summary", r["broad"]["reason"]),
         windows=r["broad"].get("windows"),
         along_slit=r.get("slit", {}).get("reason"),
+        asymmetry=r.get("slit", {}).get("asymmetry"),
+        broad_validation=r["broad"].get("validation"),
         preview=r["preview"]["10"],
         placement=r["placement"],
         seed=r["seed"],
@@ -103,6 +113,21 @@ def render(frame, frames, root, folder, code):
         evidence=str(dest / "trace.json"),
         sha256=hashes["trace.json"],
     ), (r, dest / "trace.npz")
+
+
+def repeat_flanks(reports):
+    """Require the same line window and side in every exposure of a visit."""
+    if any(r.get("placement") or r.get("seed") is None or not r.get("asymmetry")
+           or r.get("basis") == "Extraction-mask trial seed" for r in reports):
+        return "Insufficient matched exposures"
+    if np.ptp([r["seed"] for r in reports]) > .0015:
+        return "Line windows disagree"
+    sn = [r["asymmetry"]["snr"] for r in reports]
+    if min(sn) >= 3:
+        return "Positive side stronger in all exposures"
+    if max(sn) <= -3:
+        return "Negative side stronger in all exposures"
+    return "No repeated 3σ side difference"
 
 
 def diagnostics(frames, root, dest, day, issues):
@@ -133,11 +158,13 @@ def diagnostics(frames, root, dest, day, issues):
             if key != name
             and f["visit"]
             and f["visit"] == frames[key]["visit"]
-            and "seed" in q
+            and f["target"] == frames[key]["target"]
         ]
         if peers:
+            report["flank_repeat"] = repeat_flanks([report, *peers])
+            f["trace_review"]["flank_repeat"] = report["flank_repeat"]
             mismatch = any(
-                q["status"] != report["status"]
+                q["status"] != report["status"] or q.get("seed") is None
                 or (
                     q["seed"] is not None
                     and report["seed"] is not None
@@ -147,7 +174,7 @@ def diagnostics(frames, root, dest, day, issues):
             )
             report["repeat_check"] = (
                 "inconclusive"
-                if mismatch or report["status"] == "inconclusive"
+                if mismatch or report["status"] in ("inconclusive", "unavailable")
                 else "consistent local tests"
             )
             f["trace_review"]["repeat_check"] = report["repeat_check"]
