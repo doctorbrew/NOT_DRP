@@ -20,8 +20,10 @@ from astropy.io import fits
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 if __package__:
+    from .coadd_qc import read_replay
     from .spectrum_inputs import coadd_inputs
 else:
+    from coadd_qc import read_replay
     from spectrum_inputs import coadd_inputs
 
 
@@ -288,6 +290,8 @@ def products(root, frames, issues, additional):
                     continue
                 if h.get("FILENAME") not in frames:
                     continue
+                if h.get("REJMODE") == "STICKY":
+                    issues.append(f"{path.name} · Rejection cycle recovered in {h['REJPASS']} passes. Review rejected pixels.")
                 first = frames[h["FILENAME"]]
                 if not matches(h, first):
                     raise ValueError("coadd setup or epoch mismatch")
@@ -302,6 +306,15 @@ def products(root, frames, issues, additional):
                     )
                 ):
                     raise ValueError("coadd membership mismatch")
+                replay = None
+                if len(pairs) > 1 and h.get("REJMODE") != "STICKY":
+                    inputs = [(f["spec"], t) for f, (_, t) in zip(members, pairs)]
+                    try:
+                        replay = read_replay(inputs, path)
+                        if replay and replay["state"] != "stable":
+                            issues.append(f"{path.name} · Rejection replay {replay['state']}. Review input pixels.")
+                    except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
+                        issues.append(f"{path.name} · Rejection audit unavailable. {exc}")
                 exports = ascii_exports(root, path, first)
                 for f, (_, trace) in zip(members, pairs):
                     f["traces"][trace]["used"].append(path.name)
@@ -313,6 +326,7 @@ def products(root, frames, issues, additional):
                     dict(
                         path=path,
                         extension=1,
+                        rejection=replay,
                         title=f"{first['target']} / {product}" + (f" / {warning}" if warning else ""),
                         placement_warning=warning,
                         target=first["target"],
@@ -459,7 +473,9 @@ def build(day, root=Path("."), output=None, run=None):
             qc = diagnostics(frames, responses, day, dest / "figures", issues)
         except Exception as exc:
             issues.append(f"QC previews incomplete. {exc}")
-    validation = {}
+    validation = {"coadd_rejection": {
+        p["path"].name: p["rejection"] for p in panels if p.get("rejection")
+    }}
     collages = {}
     if frames:
         try:
@@ -473,6 +489,22 @@ def build(day, root=Path("."), output=None, run=None):
             )
         except Exception as exc:
             issues.append(f"Exposure checks incomplete. {exc}")
+    if __package__:
+        from .calibration_audit import provenance
+    else:
+        from calibration_audit import provenance
+    validation["responses"] = {}
+    for name, f in frames.items():
+        if f["spec"] and f["role"] == "Science":
+            try:
+                info = provenance(f["spec"], root)
+                if info:
+                    validation["responses"][name] = info
+                    f["response_audit"] = info
+                    if info["warning"]:
+                        issues.append(f"{name} · {info['warning']}")
+            except (OSError, KeyError, ValueError) as exc:
+                issues.append(f"{name} · Could not verify response. {exc}")
     host_collages = []
     if any(f["role"] == "Science" and f["spec"] and f["image"] for f in frames.values()):
         try:
@@ -495,6 +527,23 @@ def build(day, root=Path("."), output=None, run=None):
             validation["trace_review"], trace_collages = trace_review.diagnostics(
                 frames, root, dest, day, issues
             )
+            if __package__:
+                from .nightly_line_limits import unresolved
+            else:
+                from nightly_line_limits import unresolved
+            import numpy as np
+
+            for name, frame in frames.items():
+                review = frame.get("trace_review")
+                if not review or "emission" not in review["record"]:
+                    continue
+                try:
+                    with np.load(review["folder"] / "trace.npz", allow_pickle=False) as data:
+                        bounds = unresolved(review["record"], data)
+                    validation["trace_review"][name]["window_limits"] = bounds
+                    review["window_limits"] = bounds
+                except (KeyError, ValueError, OSError, np.linalg.LinAlgError) as exc:
+                    issues.append(f"{name} · Window limits unavailable. {exc}")
         except Exception as exc:
             issues.append(f"Trace checks unavailable. {exc}")
     assets = {}

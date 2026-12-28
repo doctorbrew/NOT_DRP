@@ -21,5 +21,8 @@
 <div class="scroll"><table><thead><tr><th>Window S/N</th><th>Negative flank</th><th>Trace</th><th>Positive flank</th><th>Contrast</th></tr></thead><tbody>
 {% for line,row in em.features.items() %}<tr><td>{{line}}</td>{% for key in ['minus','trace','plus','contrast'] %}<td>{{'%+.1f'|format(row[key].snr) if row[key].snr is defined else '—'}}</td>{% endfor %}</tr>{% endfor %}
 </tbody></table></div>
+{% for name,t in f.get('trace_review',{}).get('window_limits',{}).items() if t.upper_counts is defined %}
+<p>{{name}} · Conditional 95% limit &lt; {{'%.0f'|format(t.upper_counts)}} contrast counts · {{t.draws}} unresolved injections at {{'%.1f'|format(t.fwhm_A)}} Å FWHM · diagonal noise</p>
+{% endfor %}
 <p>Grey sidebands define the continuum. Window excesses can include blends. Check repeat exposures and fading high-ionisation features before attributing light to flash ionisation. Neither wing shape establishes electron scattering.</p>
 </details>

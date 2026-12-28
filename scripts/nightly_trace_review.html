@@ -1,6 +1,24 @@
 {% if f.trace_error is defined %}<details><summary class="warn">Trace review unavailable</summary><p>{{f.trace_error}}</p></details>
 {% elif f.trace_review is defined %}
 {% set tr=f.trace_review.record %}{% set folder=f.trace_review.folder %}{% set b=tr.broad %}
+{% if tr.components is defined %}
+{% set c=tr.components %}{% set a=f.trace_review.cr_audit %}{% set z=f.trace_review.nebular %}
+<details><summary>Point and extended light · {{c.psf|default(c.reason)}}</summary>
+{% if c.rows is defined %}
+{{plot(folder/'Components',f.raw.name+' / Point and extended light','Separate display scales · Full mask')}}
+<p>{{c.rows}} rows · Median reduced χ² {{'%.2f'|format(c.median_chi2)}} · Point–extended correlation {{'%.2f'|format(c.median_correlation)}}. A compact host can enter the point component. Residuals include subtraction of a fitted sky plane.</p>
+{% endif %}</details>
+<details><summary>Cosmic-ray audit · {{a.overlaps|length}} window overlaps · {{a.flags|length}} peer peaks · {{a.tested}}/{{a.runs}} runs checked</summary>
+{% for hit in a.overlaps %}<p>{{'%.1f–%.1f'|format(hit.lo,hit.hi)}} Å · {{hit.windows|join(', ')}} · {{hit.pixels}} masked pixels · {{'within 3 px of trace' if hit.near_core else 'outside central 3 px radius'}}</p>{% endfor %}
+{% for hit in a.flags %}<p>{{'%.1f–%.1f'|format(hit.lo,hit.hi)}} Å · {{hit.pixels}} pixels · {{'within 3 px of trace' if hit.near_core else 'outside central 3 px radius'}} · {{hit.peer}} excess {{'%.1f'|format(hit.peer_snr)}}σ</p>{% endfor %}
+<p>Trace ±10 px · Independent exposure required. Overlap warrants inspection. No pixels reinstated.</p></details>
+<details><summary>Nebular redshift · {% if z.z is defined %}Provisional {{'%.5f'|format(z.z)}}{% else %}{{z.reason}}{% endif %}</summary>
+{% if z.z is defined %}<p>{{z.exposures}} exposure(s) · {{z.groups|join(', ')}} · {{z.frame}} frame · Conditional half-range {{'%.5f'|format(z.conditional_half_range)}}. Host association unconfirmed.</p>{% endif %}
+{% for part in z.get('parts',[]) %}<p>{{part.raw}} · {{part.group}} · {{'%.5f'|format(part.z)}} · {{part.support|default('single')}} support</p>{% endfor %}</details>
+<details><summary>Hα wing limits · {{tr.limits.reason}}</summary>
+{% if tr.limits.get('tests') %}{% for t in tr.limits.tests %}<p>Rest σ {{t.rest_sigma_A|int}} Å · &lt; {{'%.0f'|format(t.upper_counts)}} contrast counts · {{'%.1f'|format(t.fraction*100)}}% above observed</p>{% endfor %}
+<p>{{tr.limits.draws}} injections per fixed Gaussian width · Fixed core kinematics and diagonal noise. Excludes PSF and background systematics.</p>{% endif %}</details>
+{% endif %}
 {% if tr.emission is defined %}{% include 'nightly_emission.html' %}{% endif %}
 {% set slit=tr.get('slit',{}) %}
 {% if slit.get('slices') %}

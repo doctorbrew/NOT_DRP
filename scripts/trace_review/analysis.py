@@ -11,6 +11,7 @@ from . import (
     review,
     comparison,
     companion,
+    contamination,
     halpha,
     emission,
     slit,
@@ -434,6 +435,7 @@ def measure(frame, folder, inputs, arc):
         lsf_w = lsf_values = np.array([])
     samples.update(lsf_wave=lsf_w, lsf_values=lsf_values)
     followup(a, e, r, samples, other, host, lsf_w, lsf_values)
+    contamination.measure(a,e,r,samples,host)
     if "point" in host:
         h = fits.getheader(frame["lines"]["folder"] / "Point.fits", "POINT")
         r["point_recovery"] = [h[f"INJ{i}"] for i in [85, 100, 115]]

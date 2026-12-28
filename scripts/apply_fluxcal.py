@@ -12,8 +12,10 @@ from astropy.time import Time
 
 if __package__:
     from .alfosc_qc import response_grid
+    from .calibration_audit import record_response
 else:
     from alfosc_qc import response_grid
+    from calibration_audit import record_response
 
 
 def setup(header):
@@ -184,6 +186,7 @@ def calibrate_copies(frames, entry, destination):
         subprocess.run(['pypeit_flux_calib', config.name], cwd=work, check=True)
         for source in frames:
             _restore_grid(source, products / source.name, response, blue, red)
+            record_response(products / source.name, response)
         if destination.exists():
             raise FileExistsError(destination)
         products.rename(destination)
@@ -245,6 +248,8 @@ def main(frames, max_hours, sensfile, dry_run, partial_dir):
             counter += 1
     write_config(config, pairs)
     subprocess.run(['pypeit_flux_calib', str(path)], check=True)
+    for frame, response in pairs:
+        record_response(frame, response)
 
 
 if __name__ == '__main__':

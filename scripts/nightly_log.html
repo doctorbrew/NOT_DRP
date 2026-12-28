@@ -193,6 +193,10 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% for panel in s.panels %}<div data-group="spec">
 {% if panel.figure is defined %}{{plot(panel.figure,panel.title)}}{% endif %}
 <div class="links">{{file(panel.path,'Spectrum FITS')}}</div>
+{% if panel.rejection|default(none) %}{% set rej=panel.rejection %}
+<details><summary>Rejection replay · {{rej.state}} · {{rej.passes}} passes</summary>
+<p>{{rej.changing|length}} changing input pixels · PypeIt 3.0 default settings replayed for up to 20 passes. The saved coadd retains its original mask.</p>
+{{file(panel.path.with_name(panel.path.name+'.rejection.json'),'Review pixel indices and wavelengths')}}</details>{% endif %}
 <details><summary>Exposure and trace IDs</summary>
 <p>{{panel.path.name}}</p>
 {% for name,trace in panel.members %}<p>{{name}} · {{trace}}</p>{% endfor %}
@@ -303,6 +307,9 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <details><summary>Response details</summary><p>{{r.path.name}}</p>
 {% if r.figure is defined %}<p>Zeropoints, response, throughput and calibrated standard span 4000–9000 Å. Check the science FITS history for the response used.</p>{% endif %}</details>
 {% else %}<p>No matching response available.</p>{% endfor %}
+{% for f in frames.values() if f.response_audit is defined %}{% set a=f.response_audit %}
+<details><summary>{{f.raw.name}} · Response {{'%.1f h away'|format(a.age_hours) if a.age_hours is defined else 'unverified'}}</summary>
+<p>{{a.response}} · {{'Digest verified' if a.verified|default(false) else 'Unverified'}} · {{a.warning}}</p></details>{% endfor %}
 {% set histories=frames.values()|selectattr('history')|list %}
 {% if histories %}<details><summary>FITS history ({{histories|length}})</summary>
 {% for f in histories %}<details><summary>{{f.target}} · {{f.raw.name}}</summary><pre>{{f.history|join('\n')}}</pre></details>{% endfor %}

@@ -676,8 +676,59 @@ def emission(fig, slot, r, s):
         set_plotparams(ax, xticks=(50, 10), yticks=None)
 
 
+def components(fig, slot, r, s):
+    grid = slot.subgridspec(6, 1, height_ratios=[0.85, 1.3, 1.3, 1.3, 1.3, 2.1])
+    w = s["w"]
+    heading(
+        fig,
+        grid[0],
+        r,
+        [
+            Line2D([], [], color=BLUE, label="Point model"),
+            Line2D([], [], color=RED, label="Extended model"),
+            Line2D(
+                [], [], color=".35", marker="x", ls="", label="CR mask within 10 px"
+            ),
+        ],
+        "Spatial decomposition",
+    )
+    for j, (key, title) in enumerate(
+        [
+            ("input", "Input"),
+            ("point", "Point"),
+            ("extended", "Extended"),
+            ("residual", "Residual"),
+        ],
+        1,
+    ):
+        ax = fig.add_subplot(grid[j])
+        image(ax, w, np.arange(-28, 29), s["component_" + key])
+        ax.set_ylabel(title + " (px)")
+        ax.set_xlim(w[0], w[-1])
+        ax.set_ylim(-28, 28)
+        set_plotparams(ax, xticks=(1000, 200), yticks=(20, 5))
+    ax = fig.add_subplot(grid[5])
+    for key, color in (("point", BLUE), ("extended", RED)):
+        ax.step(w, s["inner_" + key], where="mid", color=color, lw=1.3)
+    for run in r["cr_runs"]:
+        ax.plot(
+            (run["lo"] + run["hi"]) / 2,
+            0.94,
+            color=".35",
+            marker="x",
+            transform=ax.get_xaxis_transform(),
+            ms=6,
+        )
+    ax.set_ylabel(r"Counts within $\pm5$ px")
+    ax.set_xlabel(VAC)
+    ax.set_xlim(w[0], w[-1])
+    set_plotparams(ax, xticks=(1000, 200), yticks=None)
+
+
 def panels(r):
     yield "Detector", detector, 10
+    if r.get("components", {}).get("rows"):
+        yield "Components", components, 12
     if r["seed"] is not None:
         yield "Halpha", shapes, 10
         if "best" in r.get("emission", {}).get("fits", {}).get("contrast", {}):

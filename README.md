@@ -79,6 +79,7 @@ checks** to see its diagnostics. Expand the arrows for methods and file details.
 | Acquisition | Compare the survey, open and through-slit images. Check the Fink median and catalogue position against the slit edges. |
 | Spectra | Compare each exposure with the coadd and check synthetic g and r magnitudes against public ZTF photometry. |
 | Telluric | Inspect the [atmospheric correction](docs/nightly_log.md#telluric-correction), transmission and O₂ and H₂O residuals per coadd. |
+| Contamination | Inspect [point and extended light, cosmic-ray masks, repeat redshifts and Hα limits](docs/nightly_log.md#contamination-checks). |
 | Emission lines | Check [line candidates](docs/nightly_log.md#emission-lines), [Hα wings and flash features](docs/nightly_log.md#halpha-wings-and-flash-features), [Hα along the slit](docs/nightly_log.md#trace-review), broad-base sensitivity, paired line widths, sky masks and fluxed 2D checks. |
 | Extraction | Inspect the 2D spectrum before and after sky subtraction. Check trace positions, S/N, widths and coadd membership. |
 | QC | Inspect sky line residuals, boxcar versus optimal fluxes and [slit losses](docs/nightly_log.md#slit-losses-at-the-observed-peak). The model uses the observed peak and leaves the spectrum unchanged. |
@@ -280,6 +281,11 @@ Notes:
 * For `plot_snr.py`, use `--objid` to select the FITS extension (default: 1).
 
 
+Each newly calibrated spectrum records the response filename, SHA-256,
+observation date and age. The nightly log flags a missing or changed response
+and separations over 12 hours. For a discrepancy with an older reduction,
+[compare counts and sensitivity separately](docs/nightly_log.md#calibration-controls).
+
 ## Combining spectra
 
 > scripts/combine_spectra.py -o ztf20aau_combine.fits sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009*.fits
@@ -314,6 +320,27 @@ A single input reports `single`. A repeated, unchanged mask gives `stable`,
 a longer repetition gives `cycle`, and no repetition within 20 passes gives
 `limit`. Exposure numbers follow the input order starting at one. Inspect
 the affected wavelengths in the individual spectra before measuring lines.
+
+For multi-exposure ALFOSC Grism 4 coadds the default command also saves
+`<output>.rejection.json`. The nightly log checks its input and coadd hashes
+and highlights cycles or a pass limit. This replay can extend beyond the
+number of iterations used to write the FITS.
+
+For a confirmed cycle, create a separate coadd for comparison.
+
+```bash
+python scripts/combine_spectra.py --recover-cycles --no-telluric \
+  -o reviewed_combine.fits first.fits second.fits
+```
+
+This opt-in path uses measured stack wavelengths and permanent rejection
+only after a repeated mask cycle. Stable inputs use the usual PypeIt command.
+A replay that reaches 20 passes without repeating stops for review.
+Check the FITS header for `REJPER` (cycle length), `REJPASS` (recovery
+passes), `REJCYCLE` and `REJFINAL` (JSON lists of exposure number and
+pixel index for cycling and finally rejected pixels). Examine changes
+against the native traces before using the result. The usual telluric step
+can run on the recovered coadd when you omit `--no-telluric`.
 
 Add `--experimental` to compare measured stack wavelengths and permanent
 rejection against the stock masks in the JSON report. With exactly two

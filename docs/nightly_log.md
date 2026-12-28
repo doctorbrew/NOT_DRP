@@ -243,6 +243,57 @@ The corresponding NPZ contains full-mask spectra, uncertainties, model
 curves, retained bins and the joint null statistic. All fits use detector
 counts and topocentric vacuum wavelengths.
 
+### Contamination checks
+
+Expand each exposure under **Emission lines**. The checks use the selected
+trace and preserve the extraction, pixel masks and redshift decisions.
+
+- **Point and extended light** fits the spatial profile in each rectified
+  wavelength row within ±28 pixels. A Moffat point source, a centred
+  Gaussian of FWHM 26 pixels and a linear residual sky share the fit.
+  Inspect the input, both components and the residual on separate display
+  scales. Compare signed counts within ±5 pixels on a common scale.
+  The PSF uses the acquisition estimate where available and otherwise
+  the trace width as a proxy. A compact host can enter the point component.
+  Check the covariance, residual structure and masked neighbours before
+  interpreting a separation. A failed support check leaves a reason.
+- **Cosmic-ray audit** groups consecutive detector rows carrying the CR
+  bit within ±10 pixels. Expected line windows and repeat peaks are separate
+  checks. A masked interval can overlap an expected line by chance.
+  The repeat check requires a complete resolution element in a different
+  exposure of the same visit, two continuum sidebands and a local excess
+  of at least 5σ. Multiple tested positions, broad structure and unrelated
+  emission can generate flags. Review the 2D pixels before any re-extraction.
+- **Nebular redshift** fits one velocity across usable exposures in a
+  visit, with separate continua, line strengths and widths. The log requires
+  verified placement and two independent groups including [O II], [O III]
+  or [S II]. A marginal group needs support in repeats at a common velocity.
+  The conditional half-range includes a grid step and unresolved blend
+  floors. It excludes calibration and identification errors. A redshift
+  here does not identify a host or update the science spectrum.
+- **Hα wing limits** use 2,000 simulated spectra per Gaussian width after
+  a covered nondetection. The test refits the continuum and narrow amplitudes
+  at fixed core kinematics on the retained wavelength samples. The 95% bound
+  is the injected signal for which at least 95% of fits exceed the observed
+  signed amplitude, with negative observations floored at zero for the bound.
+  These limits apply to central minus mean flank counts. They omit resampling
+  covariance, PSF and background model uncertainty and searches over widths.
+  No absolute line flux, scattering mechanism or luminosity follows.
+
+- **Unresolved window limits** use a pixel-integrated Gaussian at the local
+  arc FWHM for He II, C IV and Hβ. Each test injects 2,000 lines into noise
+  and refits the two continuum sidebands. It requires a complete core,
+  sideband support, a verified placement and an absolute window S/N below 3.
+  The C IV test uses a single unresolved blend at 5808 Å. These bounds refer
+  to the specified templates and apertures only.
+
+The trace NPZ stores component maps, the valid mask, fit covariance and
+signed counts. The nightly JSON stores repeat fits and mask matches under
+`validation.trace_review`. A sparse acquisition registration uses at least
+four reciprocal Gaia matches, the detector scale and leave-one-out checks.
+It always requires manual review, even when the predicted position falls
+within the slit.
+
 ### Trace review
 
 Open **Emission lines** and expand the cards under each exposure. The trace
@@ -529,6 +580,35 @@ for the associated exposures. It excludes guiding drift, host light,
 finite extraction apertures and losses in the calibration standard.
 No flux correction is applied. Validate the wavelength dependence on
 independently centred standards before using it for continuum fits.
+
+### Calibration controls
+
+Compare a pair of matched reductions or repeated observations of a standard.
+Use the exact trace IDs in the catalogues.
+
+```bash
+# Split a flux difference into count and effective response changes.
+python scripts/calibration_audit.py --compare old.fits new.fits \
+  SPAT0247-SLIT0250-DET01 SPAT0248-SLIT0250-DET01 > response.json
+
+# Test wavelength-dependent transmission against independent standard visits.
+python scripts/calibration_audit.py \
+  --standard raw_a.fits spec1d_a.fits SPAT0250-SLIT0250-DET01 \
+  --standard raw_b.fits spec1d_b.fits SPAT0251-SLIT0250-DET01 > standards.json
+```
+
+The first command matches valid native samples of the same exposure within
+1.8 Å, requiring S/N ≥3. It reports percentage changes in counts, flux and
+flux per count. Check response ages and file digests in the log. A historic
+filename alone cannot confirm the exact response bytes.
+
+The second compares extinction-adjusted count rates for the same star in
+eight continuum bands. It reports the median absolute deviation of each
+ratio from unity after median normalisation, before and after division by
+the predicted transmissions. This test assumes zero offset, a trace FWHM
+seeing proxy and Moffat β = 3.4. Atmospheric and instrumental changes
+also affect the comparison. Absolute throughput remains untested. The
+command lists withheld inputs and never modifies a spectrum.
 
 ### Extraction and possible host light
 

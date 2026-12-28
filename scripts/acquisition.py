@@ -203,16 +203,24 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
                     fit, scale, n, rms = geom.solve(o, wo, op, stars, origin, deep=True)
                     stats["registration"] = "deep"
                 except (ValueError, RuntimeError):
-                    if wide is None:
-                        raise
-                    d, w, _ = geom.frame(raw / wide["FILENAME"])
-                    wf, _, nw, rw = geom.solve(d, w, wide, stars, origin)
-                    fit, scale, ties, rms, checks, delta = geom.transfer(
-                        o, wo, op, stars, origin, d, wf, rw
-                    )
-                    n = nw
-                    stats.update(registration="wide transfer", transfer_n=ties,
-                                 direct_checks=checks, transfer_delta_as=delta)
+                    try:
+                        if wide is None:
+                            raise
+                        d, w, _ = geom.frame(raw / wide["FILENAME"])
+                        wf, _, nw, rw = geom.solve(d, w, wide, stars, origin)
+                        fit, scale, ties, rms, checks, delta = geom.transfer(
+                            o, wo, op, stars, origin, d, wf, rw
+                        )
+                        n = nw
+                        stats.update(registration="wide transfer", transfer_n=ties,
+                                     direct_checks=checks, transfer_delta_as=delta)
+                    except (ValueError, RuntimeError) as failure:
+                        try:
+                            fit, scale, n, rms = geom.sparse_registration(o, wo, op, stars, origin)
+                        except (ValueError, RuntimeError) as sparse:
+                            raise ValueError(f"{failure}. Sparse check: {sparse}") from sparse
+                        stats.update(registration="sparse rigid", sparse_loo_as=rms)
+                        warnings.append(str(failure))
             stats.update(gaia_n=n, gaia_radial_rms_as=rms)
     except Exception as exc:
         warnings.append(f"Sky registration failed ({exc})")
@@ -244,6 +252,8 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
         reasons = []
         if stats.get("registration") == "wide transfer":
             reasons.append("Indirect registration via wide acquisition")
+        if stats.get("registration") == "sparse rigid":
+            reasons.append("Sparse field · verify placement")
         if direct is None or np.linalg.norm(direct - shift) * scale > 0.25:
             reasons.append("Unconfirmed pointing shift")
         if abs(abs(delta) - width / 2) <= max(0.25, 2 * rms):

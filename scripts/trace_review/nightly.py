@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import numpy as np
-from . import analysis, plots, calibration
+from . import analysis, plots, calibration, contamination
 from .analysis import digest
 
 
@@ -135,7 +135,11 @@ def repeat_flanks(reports):
 def diagnostics(frames, root, dest, day, issues):
     folder = dest / "trace-review"
     folder.mkdir(exist_ok=True, parents=True)
-    sources = [*sorted(Path(__file__).parent.glob("*.py")), Path(calibration.__file__)]
+    sources = [
+        *sorted(Path(__file__).parent.glob("*.py")),
+        Path(calibration.__file__),
+        Path(contamination.host_extract.__file__),
+    ]
     code = key([digest(p) for p in sources])
     reports = {}
     items = []
@@ -180,6 +184,30 @@ def diagnostics(frames, root, dest, day, issues):
                 else "consistent local tests"
             )
             f["trace_review"]["repeat_check"] = report["repeat_check"]
+    groups = {}
+    for r, path in items:
+        f = frames[r["raw"]]
+        visit = f.get("visit") or {}
+        group = (
+            f["target"],
+            visit.get("slit") or r["raw"],
+            f.get("grism"),
+            f.get("slit"),
+        )
+        with np.load(path, allow_pickle=False) as store:
+            data = {
+                k: store[k]
+                for k in ("w", "r6_counts", "r6_sigma", "r10_counts", "r10_sigma")
+            }
+        groups.setdefault(group, []).append((r, data))
+    for group in groups.values():
+        review = contamination.visit(group)
+        for r, _ in group:
+            name = r["raw"]
+            reports[name].update(
+                review[name], components=r["components"], limits=r["limits"]
+            )
+            frames[name]["trace_review"].update(review[name])
     collages = []
     # One row keeps the 300 dpi sheet below common 32768-pixel image limits.
     for i in range(0, len(items), 2):

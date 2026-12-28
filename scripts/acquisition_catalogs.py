@@ -45,7 +45,7 @@ def position(ra, dec):
 FINK_URL = "https://api.ztf.fink-portal.org/api/v1/objects"
 ZTF_ID = re.compile(r"ZTF\d{2}[a-z]{7}", re.I)
 TNS_ID = re.compile(r"(?:AT|SN)\s*(\d{4}[a-zA-Z]+)", re.I)
-REFERENCE_POLICY = "fink-valid-positive-v1+tns-v1+gaia-v2"
+REFERENCE_POLICY = "fink-valid-positive-v1+tns-v1+gaia-v3"
 
 
 def fink_path(cache, target):

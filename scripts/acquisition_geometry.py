@@ -245,3 +245,49 @@ def cutouts(o, sub, shift, cen, scale, slit, template):
             reference = sampled
     extent = np.array([-32.5, 32.5, y - 32.5 - cen, y + 32.5 - cen]) * scale
     return [reference, image, sub[yy, xx]], extent
+
+
+def sparse_registration(d, w, h, gaia, origin):
+    """Review-only rigid fit for sparse windows. Keep the nominal pixel scale."""
+    xy = gaia_pixels(w, h, gaia)
+    ref = w.all_world2pix([origin], 0)[0]
+    stars = peaks(d, deep=True)
+    if min(len(xy), len(stars)) < 4:
+        raise ValueError("Too few independent stars")
+    guess = _offset(stars, xy, 220, 180)
+    dist, j = cKDTree(stars).query(xy + guess)
+    _, back = cKDTree(xy + guess).query(stars)
+    keep = (dist < 4) & (back[j] == np.arange(len(j)))
+    keep &= np.linalg.norm(xy - ref, axis=1) > 15
+    source = xy[keep] - ref
+    if len(source) < 4:
+        raise ValueError("Fewer than four reciprocal matches")
+    dest = np.array([centroid(d, *p) for p in stars[j[keep]]]) - ref
+    scale = 3600 * np.sqrt(abs(np.linalg.det(w.wcs.cd)))
+
+    def solve_rigid(use):
+        x, y = source[use], dest[use]
+        u, _, vt = np.linalg.svd((x - x.mean(0)).T @ (y - y.mean(0)))
+        rot = u @ vt
+        if np.linalg.norm(rot - np.eye(2)) > 0.015:
+            raise ValueError("Unstable sparse rotation")
+        return rot, y.mean(0) - x.mean(0) @ rot
+
+    use = np.ones(len(source), bool)
+    rot, shift = solve_rigid(use)
+    if np.ptp(source, axis=0).max() < 150:
+        raise ValueError("Sparse stars clustered")
+    errors = []
+    for i in range(len(source)):
+        r, s = solve_rigid(np.arange(len(source)) != i)
+        errors.append(np.linalg.norm(source[i] @ r + s - dest[i]))
+        if np.linalg.norm(s - shift) * scale > 0.15:
+            raise ValueError("Unstable target prediction")
+    rms = scale * np.sqrt(np.mean(np.square(errors)))
+    if not rms <= 0.2 or max(errors) * scale > 0.35:
+        raise ValueError("Sparse cross-validation failed")
+    fit = w.deepcopy()
+    fit.wcs.crpix = (w.wcs.crpix - 1 - ref) @ rot + ref + shift + 1
+    fit.wcs.cd = w.wcs.cd @ rot
+    fit.wcs.set()
+    return fit, scale, len(source), rms

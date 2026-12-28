@@ -1,5 +1,6 @@
 """Audit PypeIt 3.0.0 ALFOSC rejection without replacing the production coadd."""
 from pathlib import Path
+import hashlib
 import json
 import tempfile
 
@@ -227,5 +228,118 @@ def main(inputs, report, experimental, experimental_output, spike_guard):
         raise click.ClickException(str(exc)) from exc
 
 
-if __name__ == '__main__':
+def replay_identity(inputs, output):
+    def digest(path):
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+    return dict(
+        coadd_sha256=digest(output),
+        inputs=[[Path(p).name, str(trace), digest(p)] for p, trace in inputs],
+    )
+
+
+def record_replay(inputs, output):
+    """Record an extended replay without modifying PypeIt's coadd or masks."""
+    if __package__:
+        from .spectrum_inputs import coadd_inputs
+    else:
+        from spectrum_inputs import coadd_inputs
+    path = Path(output)
+    header = fits.getheader(path)
+    if (header.get("PYP_SPEC"), header.get("DISPNAME")) != ("not_alfosc", "Grism_4"):
+        return
+    if coadd_inputs(header.get("HISTORY", [])) != [
+        (Path(p).name, trace) for p, trace in inputs
+    ]:
+        raise ValueError("Selected coadd inputs changed")
+    identity = replay_identity(inputs, path)
+    result = audit(inputs)
+    if identity != replay_identity(inputs, path):
+        raise ValueError("Coadd or input changed during audit")
+    dest = path.with_name(path.name + ".rejection.json")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        staged = Path(tmp) / dest.name
+        staged.write_text(
+            json.dumps(dict(**identity, stock=result), indent=2, allow_nan=False)
+        )
+        staged.replace(dest)
+    return result
+
+
+def read_replay(inputs, output):
+    path = Path(output)
+    dest = path.with_name(path.name + ".rejection.json")
+    if not dest.is_file():
+        return
+    record = json.loads(dest.read_text())
+    stock = record.pop("stock")
+    if not isinstance(stock.get("passes"), int) or not isinstance(
+        stock.get("changing"), list
+    ):
+        raise ValueError("Incomplete rejection report")
+    if record != replay_identity(inputs, path) or stock["state"] not in (
+        "stable",
+        "cycle",
+        "limit",
+    ):
+        raise ValueError("Stale rejection report")
+    return stock
+
+
+def stabilize(inputs, output, overwrite=False):
+    """Use monotone rejection only on a demonstrated cycle. Never reinstate bad pixels."""
+    obj, arrays = load(inputs)
+    prepared = prepare(*arrays, obj.par)
+    stock = replay(prepared, obj.par)
+    if stock["state"] == "stable":
+        return False
+    if stock["state"] != "cycle":
+        raise ValueError("Rejection did not converge or repeat within 20 passes")
+    result, trial = reject(prepared, obj.par, corrected=True)
+    if trial["state"] != "stable":
+        raise ValueError("Permanent rejection failed to converge")
+    mid, wave, flux, ivar, good = result
+    if (
+        not good.any()
+        or not np.all(np.isfinite(wave[good] + flux[good] + ivar[good]))
+        or np.any(ivar[good] <= 0)
+        or np.any(np.diff(wave[good]) <= 0)
+    ):
+        raise ValueError("Invalid stable stack")
+    obj.wave_grid_mid, obj.wave_coadd, obj.flux_coadd, obj.ivar_coadd, obj.gpm_coadd = (
+        result
+    )
+    obj.order_stacks = None
+    path = Path(output)
+    if path.resolve() in {Path(name).resolve() for name, _ in inputs}:
+        raise ValueError("Cannot replace an input")
+    if path.suffix.lower() != ".fits":
+        raise ValueError("Use a .fits filename")
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        staged = Path(tmp) / path.name
+        obj.save(str(staged), overwrite=False)
+        with fits.open(staged, mode="update") as hdus:
+            header = hdus[0].header
+            header["REJMODE"] = "STICKY"
+            header["REJPER"] = stock["period"]
+            header["REJPASS"] = trial["passes"]
+            header.add_history(
+                "NOT_DRP cycle recovery: weighted wavelengths, permanent rejection"
+            )
+            # Preserve the two-HDU OneSpec layout required by telluric correction.
+            for name, pixels in [
+                ("REJCYCLE", stock["changing"]),
+                ("REJFINAL", trial["rejected_at_stop"]),
+            ]:
+                header[name] = json.dumps(
+                    [[p["exposure"], p["index"]] for p in pixels], separators=(",", ":")
+                )
+        if overwrite:
+            staged.replace(path)
+        else:
+            path.hardlink_to(staged)
+    return True
+
+
+if __name__ == "__main__":
     main()
