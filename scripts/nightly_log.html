@@ -212,6 +212,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {{file(t.paths.corrected,'Corrected FITS' if not (q.flags or panel.placement_warning) else 'Diagnostic FITS')}}
 {{file(t.paths.model,'Model FITS')}}</div>
 <details><summary>Band residuals and fit details</summary>
+{% if q.max_noise_gain is defined %}<p>Peak noise amplification {{'%.2f'|format(q.max_noise_gain)}}× · {{q.masked_by_fit}} newly masked pixels</p>{% endif %}
 <div class="scroll"><table><thead><tr><th>Band</th><th>Original</th><th>Corrected</th></tr></thead>
 <tbody>{% for band in q.bands %}<tr><td>{{band.label}}</td>{% for v in band.residuals or [none,none] %}<td>{{'%.1f%%'|format(100*v) if v is number else '—'}}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
 <p>Median absolute deviation from a local linear continuum on the same pixels. Source features and noise contribute. Review residuals above 15% or increases over 3 percentage points.</p>
@@ -223,6 +224,8 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% if panel.comparison is defined and panel.comparison %}<div data-group="spec qc">
 {{plot(panel.comparison,s.name+' / Exposures and coadd')}}
 <details><summary>Coadd inputs</summary><p>{{panel.path.name}}</p>
+{% for pair in panel.repeat|default([]) %}<p>{{pair.first}} / {{pair.second}}</p>
+{% for b in pair.bands %}<p>{{b.lo}}–{{b.hi}} Å · Median ratio {{'%.3f'|format(b.ratio)}} · Scaled difference scatter {{'%.2f'|format(b.scatter)}}σ · {{b.outliers}}/{{b.n}} over 5σ</p>{% endfor %}{% endfor %}
 <p>Each spectrum retains its native grid, mask and flux scale. PypeIt may weight exposures and reject pixels during coaddition.</p></details></div>{% endif %}
 {% if panel.photo is defined %}{% set ph=panel.photo %}<div data-group="qc spec">
 <div class="flex"><h3>Coadd − ZTF</h3>
@@ -242,6 +245,12 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <p>{{panel.path.name}} · {{ph.provider}} snapshot {{ph.fetched or 'unavailable'}}</p>
 <p>ZTF fluxes are interpolated between nights bracketing the exposure-weighted midpoint. Synthetic errors use only diagonal spectral variance. Host light and slit losses can affect the comparison. No rescaling is applied.</p></details></div>{% endif %}
 {% endfor %}
+{% if s.epochs is defined %}<details data-group="lines qc"><summary>Multi-night spatial comparison · {{s.epochs.epochs|join(' · ')}}</summary>
+{% if s.epoch_plot is defined %}{{plot(s.epoch_plot,s.name+' / Sky-aligned emission')}}
+<p>Each profile is normalised separately. Slit directions agree within 10°. Spatial smoothing uses the widest trace as a Gaussian proxy. Different slit footprints can sample different host light.</p>
+{% for m in s.epochs.members %}<p>{{m.file}} · Detector direction {{'reversed' if m.sign<0 else 'retained'}}{% if m.snr is not none %} · Hα flank difference {{'%+.1f'|format(m.snr)}}σ{% endif %}</p>{% endfor %}
+{% set z=s.epochs.redshift %}<p>Joint nebular check · {% if z.z is defined %}z ≈ {{'%.5f'|format(z.z)}} · {{z.groups|join(', ')}} · {{z.frame}}{% else %}{{z.reason}}{% endif %}</p>
+{% else %}<p>{{s.epochs.reason|default('No shared profiles')}}</p>{% endif %}</details>{% endif %}
 {% include 'nightly_host_lines.html' %}
 <div data-group="extract"><div class="label">Extraction</div>
 {% for f in s.frames %}<div id="frame-{{f.index}}"><p><b>{{f.raw.name}}</b> · {{f.state}} {% if f.version %}· PypeIt {{f.version}}{% endif %}
@@ -251,6 +260,17 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% for name,t in f.traces.items() %}<tr><td>{{name}}</td>{% for value in [t.pos,t.sn,t.fwhm,t.rms] %}<td>{{'%.3f'|format(value) if value is number else '—'}}</td>{% endfor %}<td>{{t.used|join(', ') or '—'}}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</div>{% endfor %}</div>
 {% for f in s.frames if f.checks is defined %}<div data-group="qc" id="review-{{f.index}}">
 <div class="label">{{f.raw.name}} · Quality checks</div>
+{% if f.identity is defined and f.identity.placement!='OUTSIDE' %}{% set ident=f.identity %}
+<details><summary>{{ident.verdict}}</summary>
+{% if f.match_plot is defined %}{{plot(f.match_plot,f.raw.name+' / Acquisition and extraction')}}{% endif %}
+{% if ident.expected_px is defined %}<p>Predicted {{'%.2f'|format(ident.expected_px)}} px · Slit peak {{'%.2f'|format(ident.peak_px)}} px · Increasing x at PA {{'%.1f'|format(ident.pa_deg)}}°</p>
+{% for t,d in ident.offsets_as.items() %}<p>{{t}} · {{'%+.2f'|format(d)}}″ from target</p>{% endfor %}
+{% else %}<p>{{ident.reason|default(ident.placement)}}</p>{% endif %}</details>
+{% if f.derived is defined %}<details><summary>Host subtraction · {{'Available' if f.derived.host_subtracted is defined else 'Withheld'}}</summary>
+{% for k,path in f.derived_files.items() %}{{file(path,k|replace('_',' ')|capitalize+' FITS')}} · {{f.derived[k].valid}}/{{f.derived[k].rows}} bins {% endfor %}
+<p>{{f.derived.reason|default('')}} {{f.derived.host_subtracted_error|default('')}} {{f.derived.slit_corrected_error|default('')}}</p>
+{% if f.derived_files %}<p>Point-source fit · Conditional errors · Inspect residuals for compact host light. Model spread measures sensitivity. Original extraction retained.</p>{% endif %}</details>{% endif %}
+{% endif %}
 {% if f.checks.flags %}
 {% set missed='Placement OUTSIDE' in f.checks.flags %}
 {% set other=f.checks.flags|reject('equalto','Placement OUTSIDE')|list %}
@@ -288,6 +308,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 {% if f.sky_plot is defined and f.sky_plot %}{{plot(f.sky_plot,f.raw.name+' / Sky line residuals · [O I]','Sky line residuals · [O I]')}}
 <details><summary>Peak residuals <small>· {% for line in f.checks.sky.lines %}{{'%.2f'|format(line.vacuum_A)}} Å {{'%.1f%%'|format(100*line.measurement.residual_fraction) if line.measurement else 'unresolved'}}{{' · ' if not loop.last}}{% endfor %}</small></summary>
 <p>Upper panels show the median background away from the traces before and after sky subtraction. Lower panels enlarge the residuals. Dashed lines mark vacuum wavelengths.</p>
+{% for line in f.checks.sky.lines if line.measurement %}<p>{{line.vacuum_A}} Å · {{'%+.1f'|format(line.velocity_kms)}} km/s · FWHM {{'%.2f'|format(line.measurement.fwhm_A)}} Å</p>{% endfor %}
 <p>Percentages give the peak absolute residual relative to the fitted line amplitude. Errors are formal. The third line is a cross-check.</p></details>{% endif %}
 {% for trace,stem in f.alternatives %}{{plot(stem,f.raw.name+' / '+trace+' / Extraction comparison',trace+' / Extraction comparison')}}{% endfor %}
 {% for trial in f.checks.trials|default([]) %}<details><summary>Experimental extraction <small>· reduced χ² {{'%.2f'|format(trial.chi2red)}}</small></summary>
@@ -326,6 +347,7 @@ dialog{background:var(--panel);color:var(--ink);max-width:96vw;max-height:96vh;p
 <section id="downloads" data-group="overview files"><h2>Download spectra</h2>
 {% for s in sources if s.panels %}<h3>{{s.name}}</h3>
 {% if s.warn %}<p class="warn">{{s.warn}}</p>{% endif %}
+{% for f in s.frames if f.derived_files is defined and f.derived_files %}<div class="links">{{f.raw.name}}{% for k,path in f.derived_files.items() %}{{file(path,k|replace('_',' ')|capitalize+' FITS')}}{% endfor %}</div>{% endfor %}
 {% for p in s.panels %}<div class="links">{{file(p.path)}}{% for a in p.exports %}{{file(a,'ASCII ≥ '+a.stem.split('_')[-1]+' Å')}}{% endfor %}</div>
 {% if p.tell is defined and not (p.placement_warning or p.tell.qc.flags) %}<div class="links"><b>Telluric corrected</b>{{file(p.tell.paths.corrected,'Corrected FITS')}}{% for a in p.tell.exports %}{{file(a,'ASCII ≥ '+a.stem.split('_')[-1]+' Å')}}{% endfor %}</div>{% endif %}
 {% endfor %}

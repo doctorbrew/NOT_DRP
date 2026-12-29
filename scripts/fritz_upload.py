@@ -47,6 +47,8 @@ def my_groups():
 
 def read_upload_spectrum(filename):
     """Read the selected ASCII file and its metadata from the same snapshot."""
+    if "OFFSLIT" in Path(filename).stem.upper():
+        raise ValueError("Off-slit diagnostic. Upload blocked.")
     contents = Path(filename).read_text()
     spectrum = ascii.read(contents.splitlines(), format="no_header", guess=False, names=("WAVE", "FLUX", "FLUX_ERR"))
     metadata = {}
@@ -57,6 +59,8 @@ def read_upload_spectrum(filename):
     for key in ("OBJECT", "DATE-OBS"):
         if not metadata.get(key):
             raise ValueError(f"Selected spectrum is missing {key} metadata: {filename}")
+    if metadata.get("PLACEMENT") in ("OUTSIDE", "MIXED") or metadata.get("UPLOAD") == "BLOCKED":
+        raise ValueError("Off-slit or mixed spectrum. Upload blocked.")
     return spectrum, metadata, contents
 
 
@@ -66,3 +70,20 @@ def recipients(present, extra=()):
     if not ids or min(ids) <= 0:
         raise ValueError("Check Fritz sharing groups before submission")
     return ids
+
+
+def verify_destination(metadata, source, contents):
+    """Require a source-specific acknowledgement for legacy, ambiguous or alias uploads."""
+    import hashlib
+    if (metadata.get('UPLOAD') == 'BLOCKED' or metadata.get('PLACEMENT') in ('OUTSIDE','MIXED')
+            or metadata.get('OBJECT') == 'UNIDENTIFIED' or metadata.get('QAONLY','').lower() in ('true','1','t')):
+        raise ValueError('Diagnostic or off-slit spectrum. Upload blocked.')
+    if (metadata.get('PLACEMENT') == 'INSIDE' and metadata.get('UPLOAD') == 'MATCHED'
+            and metadata.get('SPEC_SHA256') and metadata.get('ACQ_SHA256')
+            and source == metadata.get('REQUESTED') == metadata.get('OBJECT')):
+        return
+    token = hashlib.sha256(contents.encode()).hexdigest()[:12]
+    confirm = f'{source} {token}'
+    if input(f"Review trace and placement for {metadata.get('OBJECT')}. Type {confirm} to confirm destination: ") != confirm:
+        raise ValueError('Source review required')
+    print('Reviewed destination', confirm)

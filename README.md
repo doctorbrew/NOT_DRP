@@ -82,7 +82,7 @@ checks** to see its diagnostics. Expand the arrows for methods and file details.
 | Contamination | Inspect [point and extended light, cosmic-ray masks, repeat redshifts and Hα limits](docs/nightly_log.md#contamination-checks). |
 | Emission lines | Check [line candidates](docs/nightly_log.md#emission-lines), [Hα wings and flash features](docs/nightly_log.md#halpha-wings-and-flash-features), [Hα along the slit](docs/nightly_log.md#trace-review), broad-base sensitivity, paired line widths, sky masks and fluxed 2D checks. |
 | Extraction | Inspect the 2D spectrum before and after sky subtraction. Check trace positions, S/N, widths and coadd membership. |
-| QC | Inspect sky line residuals, boxcar versus optimal fluxes and [slit losses](docs/nightly_log.md#slit-losses-at-the-observed-peak). The model uses the observed peak and leaves the spectrum unchanged. |
+| QC | Inspect sky line residuals, boxcar versus optimal fluxes and [slit losses](docs/nightly_log.md#slit-losses-at-the-observed-peak). The model uses the observed peak. The original spectrum is preserved. |
 | Calibrations | Review the standard, zeropoints, response curve and throughput. Check FITS history for the response used. |
 | Reduction archive | Find command outcomes, acquisition measurements, dataset files and the raw inventory. |
 | Downloads | Retrieve FITS spectra and ASCII exports by blue wavelength cutoff. Check identity warnings before sharing. |
@@ -110,6 +110,27 @@ python scripts/nightly_log.py 2026-12-19
 
 See [nightly logs](docs/nightly_log.md) for archived reductions, supported
 layouts and file provenance.
+
+### Host subtraction and absolute slit losses
+
+Each nightly rebuild automatically attempts **host subtraction** for supported
+ALFOSC Grism 4 exposures. Download the separate point-source FITS from the log.
+Check the residual map and `VALID` mask before use. Poor placement, ambiguous
+traces or an unreliable fit leave a reason in the exposure review.
+
+**Absolute slit-loss correction is off by default.** To additionally divide the
+host-subtracted spectrum and its statistical errors by the model transmission,
+run
+
+```bash
+python scripts/nightly_log.py 2026-12-19 --absolute-slit-loss
+```
+
+For automatic refreshes during a reduction, set
+`export NOT_DRP_ABSOLUTE_SLIT_LOSS=1` and unset it afterwards. This setting
+applies to the reduction hooks. Standalone log builds use the CLI flag.
+Neither product replaces the PypeIt extraction, coadd or upload input.
+See [selection and uncertainties](docs/nightly_log.md#automatic-point-source-spectra).
 
 ## Check acquisition and slit placement
 
@@ -326,12 +347,18 @@ For multi-exposure ALFOSC Grism 4 coadds the default command also saves
 and highlights cycles or a pass limit. This replay can extend beyond the
 number of iterations used to write the FITS.
 
+When the spatial IDs differ, repeat `--trace` once per input in file order,
+using the full IDs from each catalogue. Omit `--objid` in this mode.
 For a confirmed cycle, create a separate coadd for comparison.
 
 ```bash
 python scripts/combine_spectra.py --recover-cycles --no-telluric \
   -o reviewed_combine.fits first.fits second.fits
 ```
+
+For two inputs, add `--spike-guard` to this recovery command to test isolated
+spikes. Inspect narrow emission in both individual spectra before adopting
+the result. The guard is experimental and disabled by default.
 
 This opt-in path uses measured stack wavelengths and permanent rejection
 only after a repeated mask cycle. Stable inputs use the usual PypeIt command.
@@ -405,6 +432,11 @@ NCOMBINE counts those exposures. No per-pixel effective exposure is implied.
 
 ## Upload to Fritz
 
+ASCII exports record the requested target, raw inputs, placement, trace IDs
+and available calibration hashes. Outside-slit or mixed exposures are labelled
+`UNIDENTIFIED` and blocked by the upload helpers. Ambiguous, legacy and alias
+uploads require explicit review of the individual destination and file.
+
 Launch `jupyter lab` from the repository root in the `not-drp` environment and
 open `upload_fritz_avinash.ipynb`. Set the data directory, observing date, target,
 and file index. Use `fritz_object_name` if the Fritz/ZTF identifier differs from
@@ -444,6 +476,8 @@ python -B -m unittest discover -s tests -v
 
 The focused checks use synthetic spectra and mocked Fink, TNS and Fritz requests. They do not
 reduce observing data, fit tellurics, generate plots, or upload spectra.
+
+See [multi-night validation](validation/README.md) for real-data and injection checks.
 
 See [CHANGELOG.md](CHANGELOG.md) for the imported changes and the
 [audit status and illustrations](docs/audit/README.md) for the original findings. The changelog records subsequent fixes.

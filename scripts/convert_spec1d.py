@@ -77,7 +77,15 @@ def create_header(param_file, obs_name, red_name, fname=None, trace=None, parent
     # Build the header
 
     comments                  = {}
-    comments['OBJECT']        = table_pypeit['target'][0]
+    if __package__:
+        from .identity import export_metadata
+    else:
+        from identity import export_metadata
+    comments.update(export_metadata(rawdir, inputs, fname))
+    comments['REQUESTED'] = table_pypeit['target'][0]
+    comments['OBJECT'] = 'UNIDENTIFIED' if comments['UPLOAD']=='BLOCKED' else comments['REQUESTED']
+    comments['RAUNIT'] = 'hourangle'
+    comments['DECUNIT'] = 'deg'
 
     # Object properties
 
@@ -193,7 +201,7 @@ def main(fname, param_file, wlen_min, obs_name, red_name, objid, coadd_parent=No
         t = table.Table([data[wave_column][mask_good], data[flux_column][mask_good], data['err'][mask_good]], names=('wave', 'flux', 'err'))
         t.meta['comments']  = list([key + '=' +  str(header[key]) for key in list(header.keys())]) + ['COLUMNS: WAVE FLUX FLUX_ERR']
 
-        new_fname = os.path.basename(fname).replace('.fits', '_' + str(int(x)) + '.ascii')
+        new_fname = os.path.basename(fname).replace('.fits', ('_'+trace if trace else '')+'_' + str(int(x)) + '.ascii')
         if correction:
             new_fname = correction.parent / new_fname
         t.write(new_fname, format='ascii.no_header', overwrite=True)

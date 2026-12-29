@@ -287,7 +287,7 @@ def references(header, cache, offline, warnings):
             snapshot = fink_snapshot(target, cache, offline)
             points = [(r["ra"], r["dec"]) for r in snapshot["data"]]
         except errors as exc:
-            warnings.append(f"Fink detections unavailable ({type(exc).__name__})")
+            warnings.append("Fink cache missing" if offline and not fink_path(cache,target).exists() else f"Fink detections unavailable ({type(exc).__name__})")
         if not offline and points:
             try:
                 cache_filters(cache)
@@ -303,7 +303,19 @@ def references(header, cache, offline, warnings):
             origin, alias = tns_position(target, cache, offline)
             label = "TNS"
         except errors as exc:
-            warnings.append(f"TNS unavailable ({type(exc).__name__}), using TCS cross")
+            warnings.append(f"TNS unavailable ({type(exc).__name__})")
+    # Reviewed finding chart coordinates in ICRS degrees, keyed by exact target.
+    chart = cache / "finding_charts.json"
+    if chart.is_file():
+        entry = json.loads(chart.read_text()).get(target)
+        if entry:
+            if not isinstance(entry,dict) or not str(entry.get("source") or "").strip():
+                raise ValueError("Missing finding chart provenance")
+            manual = position(entry["ra_deg"], entry["dec_deg"])
+            if origin is None:
+                origin, label = manual, "Finding chart"
+            elif np.hypot(((manual[0]-origin[0]+180)%360-180)*np.cos(np.radians(origin[1])),manual[1]-origin[1])*3600 > .3:
+                raise ValueError("Finding chart and TNS disagree")
     if origin is None:
         origin = position(15 * float(header["OBJRA"]), header["OBJDEC"])
     key = "%.8f_%.8f" % origin

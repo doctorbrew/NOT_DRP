@@ -9,7 +9,12 @@ from astropy.io import fits
 from scipy.special import betaln
 
 
-def fit_rows(x, counts, weight, fwhm, beta, host_width, offset=0.0, *, degree=1, covariance=False):
+def galaxy_profile(x, width, center, asymmetry):
+    dx = x - center
+    return np.exp(-4 * np.log(2) * (dx / (width * (1 + asymmetry*np.sign(dx))))**2)
+
+
+def fit_rows(x, counts, weight, fwhm, beta, host_width, offset=0.0, *, degree=1, covariance=False, host_offset=0., asymmetry=0., neighbours=()):
     """Fit a unit-integral Moffat PSF, extended Gaussian and residual sky plane per row.
 
     x is distance along the slit from the supplied trace, in detector pixels.
@@ -27,10 +32,10 @@ def fit_rows(x, counts, weight, fwhm, beta, host_width, offset=0.0, *, degree=1,
     alpha = fw[:, None] / (2 * np.sqrt(2 ** (1 / beta) - 1))
     # Normalize over the full line, not just the unmasked pixels.
     psf = (1 + ((x - offset) / alpha) ** 2) ** (-beta) / (alpha * np.exp(betaln(0.5, beta - 0.5)))
-    host = np.exp(-4 * np.log(2) * (x / host_width) ** 2)
+    host = galaxy_profile(x, host_width, host_offset, asymmetry)
     if degree not in (0, 1, 2):
         raise ValueError('Unsupported background degree')
-    design = np.stack([psf, host] + [(x / host_width)**j for j in range(degree + 1)], axis=-1)
+    design = np.stack([psf, host] + [(x / host_width)**j for j in range(degree + 1)] + list(neighbours), axis=-1)
     npar = design.shape[-1]
     good = np.isfinite(counts) & np.isfinite(weight) & (weight > 0) & np.isfinite(x)
     w = np.where(good, weight, 0.0)

@@ -18,10 +18,13 @@ def inputs_for(frame, frames, root, code):
     proxy = frame.get("checks", {}).get("wide_seeing")
     if proxy and not host["placement"] and "point" not in host:
         inputs["wide_seeing"] = dict(
-            filename=proxy["filename"], stars=len(proxy["stars"]),
-            sampling_px=proxy["sampling_px"], beta=proxy["beta"],
-            fwhm_px=proxy["seeing_as"] / host["scale_as"]
-            * (frame["airmass"] / proxy["airmass"]) ** .6,
+            filename=proxy["filename"],
+            stars=len(proxy["stars"]),
+            sampling_px=proxy["sampling_px"],
+            beta=proxy["beta"],
+            fwhm_px=proxy["seeing_as"]
+            / host["scale_as"]
+            * (frame["airmass"] / proxy["airmass"]) ** 0.6,
         )
     try:
         arc = calibration.arc_path(root, frame["image"])
@@ -41,7 +44,7 @@ def inputs_for(frame, frames, root, code):
     # A peer locates a test window only within the same acquisition visit.
     # A rejected or outside-slit trace never supplies a redshift prior.
     peers = [
-        f["lines"]["summary"]
+        (f["lines"]["summary"], f["lines"]["record"].get("velocity_factor", 1))
         for f in frames.values()
         if "lines" in f
         and f is not frame
@@ -51,8 +54,15 @@ def inputs_for(frame, frames, root, code):
         and not f["lines"]["summary"]["placement"]
         and f["lines"]["summary"]["z"] is not None
     ]
-    if not host["placement"] and host["spectral"]["z"] is None and len(peers) == 1:
-        inputs.update(peer_z=peers[0]["z"], peer=peers[0]["sha256"])
+    if not host["placement"] and host["spectral"]["z"] is None and peers:
+        shifted = [
+            (1 + p["z"]) * factor / host.get("velocity_factor", 1) - 1
+            for p, factor in peers
+        ]
+        if np.ptp(shifted) < 0.0015:
+            inputs.update(
+                peer_z=float(np.median(shifted)), peer=[p["sha256"] for p, _ in peers]
+            )
     return inputs, arc
 
 
@@ -119,10 +129,15 @@ def render(frame, frames, root, folder, code):
 
 def repeat_flanks(reports):
     """Require the same line window and side in every exposure of a visit."""
-    if any(r.get("placement") or r.get("seed") is None or not r.get("asymmetry")
-           or r.get("basis") == "Extraction-mask trial seed" for r in reports):
+    if any(
+        r.get("placement")
+        or r.get("seed") is None
+        or not r.get("asymmetry")
+        or r.get("basis") == "Extraction-mask trial seed"
+        for r in reports
+    ):
         return "Insufficient matched exposures"
-    if np.ptp([r["seed"] for r in reports]) > .0015:
+    if np.ptp([r["seed"] for r in reports]) > 0.0015:
         return "Line windows disagree"
     sn = [r["asymmetry"]["snr"] for r in reports]
     if min(sn) >= 3:
@@ -170,7 +185,8 @@ def diagnostics(frames, root, dest, day, issues):
             report["flank_repeat"] = repeat_flanks([report, *peers])
             f["trace_review"]["flank_repeat"] = report["flank_repeat"]
             mismatch = any(
-                q["status"] != report["status"] or q.get("seed") is None
+                q["status"] != report["status"]
+                or q.get("seed") is None
                 or (
                     q["seed"] is not None
                     and report["seed"] is not None
@@ -197,7 +213,16 @@ def diagnostics(frames, root, dest, day, issues):
         with np.load(path, allow_pickle=False) as store:
             data = {
                 k: store[k]
-                for k in ("w", "r6_counts", "r6_sigma", "r10_counts", "r10_sigma")
+                for k in (
+                    "w",
+                    "r6_counts",
+                    "r6_sigma",
+                    "r10_counts",
+                    "r10_sigma",
+                    "peer_data",
+                    "peer_err",
+                )
+                if k in store
             }
         groups.setdefault(group, []).append((r, data))
     for group in groups.values():
@@ -208,6 +233,27 @@ def diagnostics(frames, root, dest, day, issues):
                 review[name], components=r["components"], limits=r["limits"]
             )
             frames[name]["trace_review"].update(review[name])
+            central = r.get("emission", {})
+            masked = any(
+                hit["near_core"]
+                and any("Hα" in k or "Halpha" in k for k in hit["windows"])
+                for hit in review[name]["cr_audit"]["overlaps"]
+            )
+            if r["placement"]:
+                origin = r["placement"]
+            elif masked:
+                origin = "Hα affected by masking"
+            elif central.get("candidate"):
+                origin = "Central emission excess"
+            elif (
+                abs((r.get("slit", {}).get("asymmetry") or {}).get("snr", 0) or 0) >= 3
+            ):
+                origin = "Asymmetric emission along slit"
+            else:
+                origin = central.get("summary", "Insufficient line evidence")
+            reports[name]["origin_check"] = frames[name]["trace_review"][
+                "origin_check"
+            ] = origin
     collages = []
     # One row keeps the 300 dpi sheet below common 32768-pixel image limits.
     for i in range(0, len(items), 2):

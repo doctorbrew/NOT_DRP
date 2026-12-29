@@ -275,6 +275,8 @@ def assess(parent, paths):
         maxiter=int(fit_settings(paths)["maxiter"]),
         resolution=resolution,
         min_transmission=float(t[use].min()),
+        max_noise_gain=float(1/t[use].min()),
+        masked_by_fit=int((good & region & ~valid).sum()),
     )
     return qc, (
         wave,

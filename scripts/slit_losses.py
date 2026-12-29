@@ -456,7 +456,14 @@ def estimate(frame, psf):
     ).mean(axis=0)
     transmission = curve["transmission"].mean(axis=0)
     dar = curve["dar_as"].mean(axis=0)
+    # Sensitivity envelope, not a posterior uncertainty.
+    ds = max(.05, np.std([star["fwhm_as"] for star in info.get("stars",[])]) if info.get("stars") else 0)
+    dx = max(.05, visit.get("gaia_radial_rms_as",0),abs(offset-info["core"].get("pointing_offset_as",offset)))
+    spread = np.max([abs(moffat_transmission(width,offset+i*dx+curve["dar_as"],
+                     curve["fwhm_as"]*(1+j*ds/info["seeing_as"]),info["beta"]).mean(axis=0)-transmission)
+                     for i in (-1,0,1) for j in (-1,0,1)],axis=0)
     result = dict(
+        transmission_spread=spread.tolist(), seeing_step_as=float(ds), offset_step_as=float(dx),
         loss_at_A={
             int(w): float(1 - t)
             for w, t in zip(wave, transmission)

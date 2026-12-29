@@ -29,14 +29,51 @@ def decompose(e, r, samples):
     data = e["rectified_sky_subtracted"][idx]
     var = e["rectified_variance"][idx]
     good = np.isfinite(data + var) & (var > 0) & e["sky_valid"][:, None]
+    companions = []
     for j, neighbour in enumerate(r.get("neighbours", [])):
         other = samples[f"other{j}"][:, None]
-        # Withhold contaminated rows rather than fitting through a second source.
-        good &= abs(cols - other) > max(neighbour["radius"], neighbour["fwhm"])
+        separation = np.median(abs(other - trace[:, None]))
+        if 2 * fw < separation < 23 and 0.7 * fw < neighbour["fwhm"] < 1.4 * fw:
+            a = widths[:, None] / (2 * np.sqrt(2 ** (1 / beta) - 1))
+            companions.append((1 + ((cols - other) / a) ** 2) ** (-beta))
+        else:
+            good &= abs(cols - other) > max(neighbour["radius"], neighbour["fwhm"])
     weight = np.divide(1.0, var, out=np.zeros_like(var), where=good)
-    amp, v, chi, ok, nuisance, cov = host_extract.fit_rows(
-        x, data, weight, widths, beta, 26.0, covariance=True
-    )
+
+    # Choose one geometry across the wavelength range, never per emission pixel.
+    def fit(shape, rows=slice(None), factor=1.0, shift=0.0):
+        width, center, skew = shape
+        return host_extract.fit_rows(
+            x[rows],
+            data[rows],
+            weight[rows],
+            widths[rows] * factor,
+            beta,
+            width,
+            shift,
+            covariance=True,
+            host_offset=center,
+            asymmetry=skew,
+            neighbours=[v[rows] for v in companions],
+        )
+
+    sample = slice(None, None, max(1, len(w) // 200))
+    shape = (26.0, 0.0, 0.0)
+    best = np.inf
+    for candidate in [
+        shape,
+        (32.0, 0.0, 0.0),
+        (26.0, -7.0, -0.2),
+        (26.0, 7.0, 0.2),
+        (32.0, -9.0, 0.2),
+        (32.0, 9.0, -0.2),
+    ]:
+        _, _, score, use, _, _ = fit(candidate, sample)
+        if use.sum() >= 0.65 * len(use):
+            value = np.median(score[use])
+            if value < best * 0.97:
+                shape, best = candidate, value
+    amp, v, chi, ok, nuisance, cov = fit(shape)
     if not ok.any():
         return dict(reason="Insufficient uncontaminated spatial support")
     alpha = widths[:, None] / (2 * np.sqrt(2 ** (1 / beta) - 1))
@@ -45,8 +82,10 @@ def decompose(e, r, samples):
         * (1 + (x / alpha) ** 2) ** (-beta)
         / (alpha * np.exp(betaln(0.5, beta - 0.5)))
     )
-    galaxy = nuisance[:, 0, None] * np.exp(-4 * np.log(2) * (x / 26) ** 2)
-    plane = nuisance[:, 1, None] + nuisance[:, 2, None] * x / 26
+    galaxy = nuisance[:, 0, None] * host_extract.galaxy_profile(x, *shape)
+    plane = nuisance[:, 1, None] + nuisance[:, 2, None] * x / shape[0]
+    for j, model in enumerate(companions):
+        plane += nuisance[:, 3 + j, None] * model
     valid = ok[:, None] & good
     for name, value in dict(
         input=data,
@@ -67,11 +106,43 @@ def decompose(e, r, samples):
     support = ok & (~aperture | valid).all(axis=1)
     for name, model in [("point", point), ("extended", galaxy)]:
         samples["inner_" + name] = np.where(support, (model * aperture).sum(1), np.nan)
+    sensitivity = np.zeros(len(w))
+    reliable = (
+        support & (chi < 5) & (abs(cov[:, 0, 1]) < 0.95 * np.sqrt(v * cov[:, 1, 1]))
+    )
+    for factor, shift, geometry in (
+        (0.9, 0.0, shape),
+        (1.1, 0.0, shape),
+        (1.0, -0.35, shape),
+        (1.0, 0.35, shape),
+        (1.0, 0.0, (shape[0] * 1.2, shape[1], shape[2])),
+    ):
+        trial, _, _, covered, _, _ = fit(geometry, factor=factor, shift=shift)
+        reliable &= covered
+        sensitivity = np.maximum(sensitivity, abs(amp - trial))
+    error = np.sqrt(v * np.maximum(1.0, chi))
+    reliable &= sensitivity <= 0.3 * abs(amp) + 2 * error
+    samples.update(
+        point_counts=amp,
+        point_error=error,
+        point_systematic=sensitivity,
+        point_supported=reliable,
+    )
+    windows = {}
+    for group in r.get("groups", []):
+        band = abs(w - group["center"]) < 2 * r["arc_fwhm_A"]
+        if band.any():
+            windows[group["group"]] = float(reliable[band].mean())
     return dict(
+        supported_rows=int(reliable.sum()),
+        windows=windows,
+        host_center_px=shape[1],
+        asymmetry=shape[2],
+        companions=len(companions),
         rows=int(ok.sum()),
         median_chi2=float(np.median(chi[ok])),
         beta=beta,
-        host_width_px=26,
+        host_width_px=shape[0],
         psf="acquisition" if r.get("seeing_px") else "trace proxy",
         median_correlation=float(
             np.median(cov[ok, 0, 1] / np.sqrt(v[ok] * cov[ok, 1, 1]))
@@ -83,6 +154,9 @@ def rejected(a, radius=10):
     """Report contiguous CR runs intersecting the trace. Never clear a bit."""
     dx = np.arange(a["mask"].shape[1]) - a["trace"][:, None]
     cr = ((a["mask"] & 2) != 0) & (abs(dx) <= radius) & np.isfinite(a["wave"])
+    from scipy.ndimage import label
+
+    islands, _ = label(cr, structure=np.ones((3, 3)))
     rows = np.flatnonzero(cr.any(axis=1))
     runs = []
     for group in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1):
@@ -93,8 +167,10 @@ def rejected(a, radius=10):
             dict(
                 lo=float(w.min()),
                 hi=float(w.max()),
+                islands=int(len(np.unique(islands[group][cr[group]]))),
                 pixels=len(w),
                 rows=len(group),
+                offset_px=float(np.median(dx[group][cr[group]])),
                 near_core=bool((abs(dx[group][cr[group]]) <= 3).any()),
             )
         )
@@ -129,6 +205,7 @@ def peer_line(w, y, err, center, lsf):
 def audit_masks(r, peers):
     flags = []
     tested = 0
+    coverage = []
     overlaps = []
     z = r.get("seed")
     if z is not None:
@@ -158,10 +235,18 @@ def audit_masks(r, peers):
                 overlaps.append(dict(**run, windows=names))
     for run in r["cr_runs"]:
         supported = False
+        state = dict(
+            **run,
+            coverage="none",
+            fraction=0.0,
+            reason="No repeat" if not peers else "No supported samples",
+        )
         for other, s in peers:
             factor = r["velocity_factor"] / other["velocity_factor"]
             fw = other["arc_fwhm_A"]
             if run["hi"] - run["lo"] > 6 * fw:
+                if not supported:
+                    state["reason"] = "Wider than six resolution elements"
                 continue
             grid = np.linspace(
                 run["lo"],
@@ -176,11 +261,41 @@ def audit_masks(r, peers):
             if not scores:
                 continue
             supported = True
+            fraction = len(scores) / len(grid)
+            if fraction > state["fraction"]:
+                state.update(
+                    fraction=fraction,
+                    peer=other["raw"],
+                    reason="",
+                    coverage="full" if fraction == 1 else "partial",
+                )
             sn, c = max(scores)
+            if "peer_data" in s:
+                k = int(np.clip(round(run.get("offset_px", 0)), -10, 10)) + 10
+                for span, label in [(fw, "matched_snr"), (2 * fw, "wide_snr")]:
+                    score = peer_line(
+                        s["w"],
+                        s["peer_data"][:, k],
+                        s["peer_err"][:, k],
+                        c * factor,
+                        span,
+                    )
+                    if score is not None and score > state.get(label, -np.inf):
+                        state[label] = score
             if sn >= 5:
                 flags.append(dict(**run, peer=other["raw"], wave=float(c), peer_snr=sn))
         tested += int(supported)
-    return dict(runs=len(r["cr_runs"]), tested=tested, flags=flags, overlaps=overlaps)
+        coverage.append(state)
+    return dict(
+        runs=len(r["cr_runs"]),
+        tested=tested,
+        intervals=coverage,
+        full=sum(i["coverage"] == "full" for i in coverage),
+        partial=sum(i["coverage"] == "partial" for i in coverage),
+        missing=len(coverage) - tested,
+        flags=flags,
+        overlaps=overlaps,
+    )
 
 
 def joint_redshift(items):
@@ -336,7 +451,12 @@ def limits(r, s, draws=2000):
     """
     em = r.get("emission", {})
     t = em.get("fits", {}).get("contrast", {})
-    if em.get("summary") != "No significant central wing excess" or "best" not in t:
+    if (
+        not em.get(
+            "nondetection", em.get("summary") == "No significant central wing excess"
+        )
+        or "best" not in t
+    ):
         return dict(reason="Requires a covered, placed nondetection")
     narrow = t["tests"]["gaussian"]["narrow"]
     z = r["seed"]
@@ -382,7 +502,10 @@ def limits(r, s, draws=2000):
         # 95% of injections at the bound exceed the measured signed amplitude.
         # Flooring negative observations at zero widens the bound.
         bound = max(0.0, observed) - float(np.quantile(recovered, 0.05))
-        check = weights @ (null[:, None] + noise + bound * g[:, None])
+        # Independent holdout, never reuse the draws that set the bound.
+        check = weights @ (
+            null[:, None] + rng.normal(size=noise.shape) * scale + bound * g[:, None]
+        )
         if bound > 0 and observed < np.quantile(recovered, 0.99):
             tests.append(
                 dict(
@@ -402,9 +525,28 @@ def limits(r, s, draws=2000):
 
 
 def measure(a, e, r, s, host):
+    # Matched local strips for comparing masks on dithered traces.
+    x = (
+        np.rint(e["trace"]).astype(int)[:, None, None]
+        + np.arange(-10, 11)[None, :, None]
+        + np.arange(-2, 3)
+    )
+    data = e["rectified_sky_subtracted"]
+    if x.min() >= 0 and x.max() < data.shape[1]:
+        idx = np.arange(len(data))[:, None, None], x
+        s["peer_data"] = data[idx].sum(2)
+        s["peer_err"] = np.sqrt(e["rectified_variance"][idx].sum(2))
     r["cr_runs"] = rejected(a)
     r["psf_beta"] = host.get("point", {}).get("beta")
-    r["components"] = decompose(e, r, s)
+    proxy = r.get("inputs", {}).get("wide_seeing")
+    if proxy and not r.get("seeing_px") and not r["placement"]:
+        r["components"] = decompose(
+            e, dict(r, seeing_px=proxy["fwhm_px"], psf_beta=proxy["beta"]), s
+        )
+        if "rows" in r["components"]:
+            r["components"]["psf"] = "wide acquisition proxy"
+    else:
+        r["components"] = decompose(e, r, s)
     r["limits"] = limits(r, s)
 
 

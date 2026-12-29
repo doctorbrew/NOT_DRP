@@ -286,7 +286,7 @@ def read_replay(inputs, output):
     return stock
 
 
-def stabilize(inputs, output, overwrite=False):
+def stabilize(inputs, output, overwrite=False, *, spike_guard=False):
     """Use monotone rejection only on a demonstrated cycle. Never reinstate bad pixels."""
     obj, arrays = load(inputs)
     prepared = prepare(*arrays, obj.par)
@@ -295,7 +295,7 @@ def stabilize(inputs, output, overwrite=False):
         return False
     if stock["state"] != "cycle":
         raise ValueError("Rejection did not converge or repeat within 20 passes")
-    result, trial = reject(prepared, obj.par, corrected=True)
+    result, trial = reject(prepared, obj.par, corrected=True, spike_guard=spike_guard)
     if trial["state"] != "stable":
         raise ValueError("Permanent rejection failed to converge")
     mid, wave, flux, ivar, good = result
@@ -322,6 +322,9 @@ def stabilize(inputs, output, overwrite=False):
             header = hdus[0].header
             header["REJMODE"] = "STICKY"
             header["REJPER"] = stock["period"]
+            header["SPIKEGRD"] = spike_guard
+            if spike_guard:
+                header["SPIKES"] = json.dumps([[p["exposure"],p["index"]] for p in trial["spikes"]])
             header["REJPASS"] = trial["passes"]
             header.add_history(
                 "NOT_DRP cycle recovery: weighted wavelengths, permanent rejection"

@@ -22,6 +22,9 @@ def select_trace(frame):
     selected = [t for t, v in frame["traces"].items() if v["used"]] or list(
         frame["traces"]
     )
+    match = frame.get("identity", {}).get("trace")
+    if match and match in selected and not any(v["used"] for v in frame["traces"].values()):
+        return match
     if len(selected) != 1:
         raise ValueError("No unique science trace")
     return selected[0]
@@ -126,6 +129,8 @@ def exposure(frame, folder, code):
         if status == "INSIDE"
         else ("Outside slit" if status == "OUTSIDE" else "Check slit placement")
     )
+    if status=="INSIDE" and frame.get("identity",{}).get("trace",trace)!=trace:
+        placement="Check trace"
     inputs = dict(
         spec=digest(frame["spec"]),
         image=digest(frame["image"]),

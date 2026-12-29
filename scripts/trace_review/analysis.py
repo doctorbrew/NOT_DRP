@@ -371,6 +371,22 @@ def measure(frame, folder, inputs, arc):
     rows = slice(start, start + len(w))
     support = (a["mask"] == 0) & (a["ivar"] > 0)
     fw = r["spatial_fwhm_px"]
+    with fits.open(frame["spec"]) as hd:
+        d=hd[r["trace"]].data[rows]
+        valid=d["OPT_MASK"].astype(bool)
+        variance=d["OPT_COUNTS_IVAR"]
+        reasons=np.full(len(w),"",dtype="U80")
+        reasons[~valid]="Extraction mask"
+        reasons[(variance<=0)|~np.isfinite(variance)]="Invalid variance"
+        dx=abs(np.arange(a["mask"].shape[1])-a["trace"][:,None])
+        for bit,label in [(256,"EXTRACT"),(2,"Cosmic ray")]:
+            hit=(((a["mask"] & bit)!=0)&(dx<=3)).any(1)
+            reasons[hit & (reasons!="")]=label+" near trace"
+        gaps=[]
+        for group in np.split(np.arange(len(w)),np.flatnonzero(reasons[1:]!=reasons[:-1])+1):
+            if reasons[group[0]]:
+                gaps.append(dict(lo=float(w[group[0]]),hi=float(w[group[-1]]),reason=str(reasons[group[0]])))
+        r["gaps"]=gaps
     r["contrast"] = geometry.trace_evidence(
         a["data"], a["ivar"], a["trace"], fw, support=support
     )

@@ -53,7 +53,8 @@ class NotebookTests(unittest.TestCase):
                     self.assertEqual(metadata['DATE-OBS'], '2026-01-02T03:04:05')
                     self.assertEqual(raw, contents)
 
-    def test_payload_uses_selected_file_and_consistent_source_groups(self):
+    @patch('builtins.input', side_effect=lambda prompt: prompt.split("Type ")[1].split(" to confirm")[0])
+    def test_payload_uses_selected_file_and_consistent_source_groups(self, confirmation):
         for path in NOTEBOOKS:
             payload_source = next((s for s in notebook_sources(path) if 'selected_file = files[idx_file]' in s), None)
             if payload_source is None:

@@ -194,7 +194,7 @@ def measure(e, r, samples, draws=300):
     elif "reason" in test or "reason" in fits["trace"]:
         result["summary"] = test.get("reason") or fits["trace"]["reason"]
     elif test["delta"] <= test["null99"]:
-        result["summary"] = "No significant central wing excess"
+        result.update(summary="No significant central wing excess",nondetection=True)
     else:
         # Alternative continuum and aperture are sensitivity tests, not
         # independent trials. No claim of an electron-scattering mechanism.

@@ -677,7 +677,7 @@ def emission(fig, slot, r, s):
 
 
 def components(fig, slot, r, s):
-    grid = slot.subgridspec(6, 1, height_ratios=[0.85, 1.3, 1.3, 1.3, 1.3, 2.1])
+    grid = slot.subgridspec(7, 1, height_ratios=[0.85, 1.3, 1.3, 1.3, 1.3, 2.1, 2.6])
     w = s["w"]
     heading(
         fig,
@@ -725,10 +725,28 @@ def components(fig, slot, r, s):
     set_plotparams(ax, xticks=(1000, 200), yticks=None)
 
 
+    slices=grid[6].subgridspec(1,3)
+    wave0 = 6564.61*(1+r["seed"]) if r["seed"] is not None else None
+    if wave0 and w.min()+120<wave0<w.max()-120:
+        windows=[("Blue continuum",wave0-100,30),("H-alpha blend",wave0,30),("Red continuum",wave0+100,30)]
+    else:
+        windows=[(rf"{int(c)} $\mathrm{{\AA}}$",c,200) for c in np.quantile(w,[.2,.5,.8])]
+    for i,(label_text,c,half) in enumerate(windows):
+        ax=fig.add_subplot(slices[i])
+        use=abs(w-c)<=half
+        for key,color in (("input",".45"),("point",BLUE),("extended",RED)):
+            a=np.ma.masked_invalid(s["component_"+key][use])
+            ax.plot(np.arange(-28,29),np.ma.median(a,axis=0),color=color,lw=1.6)
+        ax.set_title(label_text)
+        ax.set_xlabel("Offset (px)")
+        if not i: ax.set_ylabel("Counts")
+        set_plotparams(ax,xticks=(20,5),yticks=None)
+
+
 def panels(r):
     yield "Detector", detector, 10
     if r.get("components", {}).get("rows"):
-        yield "Components", components, 12
+        yield "Components", components, 16
     if r["seed"] is not None:
         yield "Halpha", shapes, 10
         if "best" in r.get("emission", {}).get("fits", {}).get("contrast", {}):

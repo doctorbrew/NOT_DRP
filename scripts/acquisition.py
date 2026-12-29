@@ -246,7 +246,9 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
             )
         offsets = (slit.all_world2pix(positions, 0) - centre) * scale
         delta = offsets[-1, 1]
-        stats.update(catalog_cross_as=offsets[0, 1], cross_as=delta, scale_as_pix=scale)
+        stats.update(catalog_cross_as=offsets[0, 1], cross_as=delta, scale_as_pix=scale,
+                     along_as=offsets[-1,0], edge_margin_as=width/2-abs(delta),
+                     position_scatter_as=float(np.std(cross)) if len(pts)>1 else None)
         if direct is not None:
             stats["fit_cross_as"] = delta + (direct - shift)[1] * scale
         reasons = []
@@ -306,6 +308,9 @@ def analyze(raw, pair, science, cache, offline, out, stats, warnings):
 def reference_inputs(cache, rows):
     """Fingerprint the broker inputs so refreshed positions invalidate reuse."""
     files = {}
+    charts = cache/"finding_charts.json"
+    if charts.is_file():
+        files[charts.name]=hashlib.sha256(charts.read_bytes()).hexdigest()
     for row in rows:
         target = row["target"]
         if not (ZTF_ID.fullmatch(target) or TNS_ID.fullmatch(target)):
@@ -403,6 +408,7 @@ def generate(raw, root, offline=False, reuse=False):
             },
             complete=all(
                 r["status"] not in ("UNAVAILABLE", "UNREGISTERED")
+                and "Fink cache missing" not in r["warnings"]
                 and "Fink detections unavailable" not in r["warnings"]
                 and "TNS unavailable" not in r["warnings"]
                 for r in rows

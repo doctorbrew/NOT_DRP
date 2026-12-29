@@ -243,10 +243,13 @@ def extractions(root, day, frames, issues):
             )
 
 
-def ascii_exports(root, path, frame):
+def ascii_exports(root, path, frame, trace=None):
     result = []
     for p in sorted(root.glob("*.ascii")):
-        if not re.fullmatch(re.escape(path.stem) + r"_\d+\.ascii", p.name):
+        if not re.fullmatch(
+            re.escape(path.stem + ("_" + trace if trace else "")) + r"_\d+\.ascii",
+            p.name,
+        ):
             continue
         meta = {}
         with p.open(errors="replace") as stream:
@@ -256,7 +259,8 @@ def ascii_exports(root, path, frame):
                 key, _, value = line[1:].partition("=")
                 meta[key.strip()] = value.strip()
         if (
-            meta.get("OBJECT") == frame["target"]
+            meta.get("REQUESTED", meta.get("OBJECT")) == frame["target"]
+            and meta.get("SPEC_SHA256") == hashlib.sha256(path.read_bytes()).hexdigest()
             and meta.get("DATE-OBS") == frame["utc"]
         ):
             result.append(p)
@@ -283,15 +287,23 @@ def products(root, frames, issues, additional):
         try:
             with fits.open(path) as hdus:
                 h = hdus[0].header
-                if h.get("QAONLY") or len(hdus) < 2 or hdus[1].header.get("DMODCLS") != "OneSpec":
+                if (
+                    h.get("QAONLY")
+                    or len(hdus) < 2
+                    or hdus[1].header.get("DMODCLS") != "OneSpec"
+                ):
                     continue
                 if "telluric" in hdus[1].columns.names:
-                    issues.append(f"{path.name} · Standalone telluric product excluded from coadds.")
+                    issues.append(
+                        f"{path.name} · Standalone telluric product excluded from coadds."
+                    )
                     continue
                 if h.get("FILENAME") not in frames:
                     continue
                 if h.get("REJMODE") == "STICKY":
-                    issues.append(f"{path.name} · Rejection cycle recovered in {h['REJPASS']} passes. Review rejected pixels.")
+                    issues.append(
+                        f"{path.name} · Rejection cycle recovered in {h['REJPASS']} passes. Review rejected pixels."
+                    )
                 first = frames[h["FILENAME"]]
                 if not matches(h, first):
                     raise ValueError("coadd setup or epoch mismatch")
@@ -312,9 +324,19 @@ def products(root, frames, issues, additional):
                     try:
                         replay = read_replay(inputs, path)
                         if replay and replay["state"] != "stable":
-                            issues.append(f"{path.name} · Rejection replay {replay['state']}. Review input pixels.")
-                    except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
-                        issues.append(f"{path.name} · Rejection audit unavailable. {exc}")
+                            issues.append(
+                                f"{path.name} · Rejection replay {replay['state']}. Review input pixels."
+                            )
+                    except (
+                        ValueError,
+                        KeyError,
+                        TypeError,
+                        OSError,
+                        AttributeError,
+                    ) as exc:
+                        issues.append(
+                            f"{path.name} · Rejection audit unavailable. {exc}"
+                        )
                 exports = ascii_exports(root, path, first)
                 for f, (_, trace) in zip(members, pairs):
                     f["traces"][trace]["used"].append(path.name)
@@ -327,7 +349,8 @@ def products(root, frames, issues, additional):
                         path=path,
                         extension=1,
                         rejection=replay,
-                        title=f"{first['target']} / {product}" + (f" / {warning}" if warning else ""),
+                        title=f"{first['target']} / {product}"
+                        + (f" / {warning}" if warning else ""),
                         placement_warning=warning,
                         target=first["target"],
                         exports=exports,
@@ -353,7 +376,7 @@ def products(root, frames, issues, additional):
                     target=f["target"],
                     title=f"{f['target']} / {Path(name).stem} / {trace}",
                     members=[(name, trace)],
-                    exports=ascii_exports(root, f["spec"], f),
+                    exports=ascii_exports(root, f["spec"], f, trace),
                 )
             )
     return panels
@@ -383,7 +406,7 @@ def open_report(path):
         raise OSError("No browser accepted the nightly log")
 
 
-def build(day, root=Path("."), output=None, run=None):
+def build(day, root=Path("."), output=None, run=None, *, absolute_slit_loss=False):
     dest = report_dir(day, root, output)
     root = root.resolve()
     raw = root / "raw" / day
@@ -473,9 +496,11 @@ def build(day, root=Path("."), output=None, run=None):
             qc = diagnostics(frames, responses, day, dest / "figures", issues)
         except Exception as exc:
             issues.append(f"QC previews incomplete. {exc}")
-    validation = {"coadd_rejection": {
-        p["path"].name: p["rejection"] for p in panels if p.get("rejection")
-    }}
+    validation = {
+        "coadd_rejection": {
+            p["path"].name: p["rejection"] for p in panels if p.get("rejection")
+        }
+    }
     collages = {}
     if frames:
         try:
@@ -484,20 +509,41 @@ def build(day, root=Path("."), output=None, run=None):
             else:
                 from nightly_review import review
             cache = (run.parent if run else root / "QA" / "acquisition" / day) / "cache"
-            validation, collages = review(
+            checks, collages = review(
                 root, day, frames, panels, cache, dest / "figures", issues
             )
+            validation.update(checks)
         except Exception as exc:
             issues.append(f"Exposure checks incomplete. {exc}")
     if __package__:
         from .calibration_audit import provenance
     else:
         from calibration_audit import provenance
+    if __package__:
+        from .identity import identify
+    else:
+        from identity import identify
+    validation["identity"] = {}
+    for name, f in frames.items():
+        if f["role"] == "Science":
+            ident = f["identity"] = validation["identity"][name] = identify(f)
+            used = [t for t, m in f["traces"].items() if m["used"]]
+            if ident["trace"] and used and used != [ident["trace"]]:
+                ident["verdict"] = "Check selected trace"
+                issues.append(f"{name} · Selected trace differs from acquisition")
+            if (
+                ident["placement"] == "INSIDE"
+                and ident["verdict"] != "Target trace matched"
+                and "checks" in f
+            ):
+                f["checks"]["flags"].append(ident["verdict"])
     validation["responses"] = {}
     for name, f in frames.items():
         if f["spec"] and f["role"] == "Science":
             try:
-                info = provenance(f["spec"], root)
+                info = provenance(f["spec"], root) or dict(
+                    response="Unknown", warning="Missing response history"
+                )
                 if info:
                     validation["responses"][name] = info
                     f["response_audit"] = info
@@ -506,7 +552,9 @@ def build(day, root=Path("."), output=None, run=None):
             except (OSError, KeyError, ValueError) as exc:
                 issues.append(f"{name} · Could not verify response. {exc}")
     host_collages = []
-    if any(f["role"] == "Science" and f["spec"] and f["image"] for f in frames.values()):
+    if any(
+        f["role"] == "Science" and f["spec"] and f["image"] for f in frames.values()
+    ):
         try:
             if __package__:
                 from .host_lines import nightly as host_lines
@@ -538,7 +586,9 @@ def build(day, root=Path("."), output=None, run=None):
                 if not review or "emission" not in review["record"]:
                     continue
                 try:
-                    with np.load(review["folder"] / "trace.npz", allow_pickle=False) as data:
+                    with np.load(
+                        review["folder"] / "trace.npz", allow_pickle=False
+                    ) as data:
                         bounds = unresolved(review["record"], data)
                     validation["trace_review"][name]["window_limits"] = bounds
                     review["window_limits"] = bounds
@@ -554,11 +604,69 @@ def build(day, root=Path("."), output=None, run=None):
                 from . import nightly_telluric
             else:
                 import nightly_telluric
+            for panel in panels:
+                if (
+                    panel["extension"] == 1
+                    and not panel["placement_warning"]
+                    and any(
+                        frames[n].get("identity", {}).get("trace") != t
+                        for n, t in panel["members"]
+                    )
+                ):
+                    panel["placement_warning"] = "Check selected trace"
             validation["telluric"], telluric_collage = nightly_telluric.diagnostics(
                 panels, day, dest / "figures", issues
             )
         except Exception as exc:
             issues.append(f"Telluric checks unavailable. {exc}")
+
+    if __package__:
+        from .trace_review.products import publish as science_spectrum
+    else:
+        from trace_review.products import publish as science_spectrum
+    validation["science_products"] = {}
+    for name, f in frames.items():
+        if "trace_review" not in f:
+            continue
+        try:
+            result = science_spectrum(f, absolute_slit_loss)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            result = dict(reason=str(exc))
+            issues.append(f"{name} · Science product unavailable. {exc}")
+        validation["science_products"][name] = result
+        f["derived"] = result
+        f["derived_files"] = {
+            k: Path(v["path"]) for k, v in result.items() if isinstance(v, dict)
+        }
+    if __package__:
+        from . import repeat_review
+    else:
+        import repeat_review
+    for f in frames.values():
+        if f.get("image") and "expected_px" in f.get("identity", {}):
+            try:
+                f["match_plot"] = repeat_review.trace_plot(f, dest / "figures")
+            except (ValueError, KeyError, OSError, RuntimeError) as exc:
+                issues.append(f"{f['raw'].name} · Trace overlay unavailable. {exc}")
+    validation["member_comparisons"] = {}
+    for panel in panels:
+        if panel["extension"] != 1:
+            continue
+        try:
+            panel["repeat"] = repeat_review.compare(panel, frames)
+            validation["member_comparisons"][str(panel["path"])] = panel["repeat"]
+        except (KeyError, ValueError, OSError) as exc:
+            issues.append(f"{panel['path'].name} · Repeat spectra unavailable. {exc}")
+    try:
+        validation["epochs"] = repeat_review.epochs(frames, dest, day)
+        for source in sources:
+            pair = validation["epochs"].get(source["name"])
+            if pair:
+                source["epochs"] = pair
+                if "figure" in pair:
+                    source["epoch_plot"] = Path(pair["figure"])
+    except (OSError, ValueError, KeyError, RuntimeError, TypeError) as exc:
+        issues.append(f"Multi-night review unavailable. {exc}")
 
     def data(path):
         content = path.read_bytes()
@@ -646,9 +754,24 @@ def build(day, root=Path("."), output=None, run=None):
     is_flag=True,
     help="Update public Fink ZTF photometry and missing SVO profiles before rebuilding.",
 )
-def main(day, root, output, run, show, open_only, refresh_photometry):
+@click.option(
+    "--absolute-slit-loss",
+    is_flag=True,
+    default=False,
+    help="Also write a transmission-corrected point spectrum for supported exposures.",
+)
+def main(
+    day,
+    root,
+    output,
+    run,
+    show,
+    open_only,
+    refresh_photometry,
+    absolute_slit_loss=False,
+):
     """Refresh or view saved products offline unless --refresh-photometry is requested."""
-    if open_only and (show or run or refresh_photometry):
+    if open_only and (absolute_slit_loss or show or run or refresh_photometry):
         raise click.UsageError(
             "--open-only cannot be combined with refresh or rebuild options"
         )
@@ -678,7 +801,7 @@ def main(day, root, output, run, show, open_only, refresh_photometry):
                     [f["target"] for f in frames.values() if f["role"] == "Science"],
                     cache,
                 )
-            path = build(day, root, output, run)
+            path = build(day, root, output, run, absolute_slit_loss=absolute_slit_loss)
         click.echo(path)
         if show or open_only:
             open_report(path)

@@ -22,15 +22,19 @@ else:
 @click.command()
 @click.option('-o', '--output', required = True)
 @click.option(      '--objid', default=None)
+@click.option('--trace', multiple=True, help='Exact trace ID for each input, in argument order.')
 @click.option('--overwrite', is_flag=True, help="Overwrite an existing coadd")
 @click.option('--telluric/--no-telluric', default=True, show_default=True,
               help='Fit a separate PCA telluric correction after coaddition.')
+@click.option('--spike-guard', is_flag=True, help='Experimental isolated-spike screen for two-exposure cycle recovery.')
 @click.option('--recover-cycles', is_flag=True,
               help='Use permanent rejection on a verified ALFOSC mask cycle.')
 @click.argument('spectra', nargs=-1)
 
 @logged('Coaddition', 'spectra')
-def main(spectra, output, objid, overwrite, telluric, recover_cycles):
+def main(spectra, output, objid, overwrite, telluric, recover_cycles, trace=(), spike_guard=False):
+    if spike_guard and (not recover_cycles or len(spectra)!=2):
+        raise click.UsageError('--spike-guard requires --recover-cycles and two spectra.')
     if not spectra:
         raise click.UsageError('Provide at least one input spectrum.')
     if len(spectra) == 1:
@@ -51,10 +55,12 @@ def main(spectra, output, objid, overwrite, telluric, recover_cycles):
     if len(set(paths)) != len(paths) or Path(output).resolve() in paths:
         raise click.UsageError('Supply distinct input and output files.')
     objids = []
-    for path in paths:
+    if trace and (len(trace) != len(paths) or objid is not None or any(t.isdecimal() for t in trace)):
+        raise click.UsageError('Supply one exact --trace per input without --objid.')
+    for i, path in enumerate(paths):
         catalogue = table.Table.read(path.with_suffix('.txt'), format='ascii.fixed_width')
         try:
-            objids.append(select_trace(catalogue, objid))
+            objids.append(select_trace(catalogue, trace[i] if trace else objid))
         except ValueError as exc:
             raise click.ClickException(f'{path.name}: {exc}') from exc
 
@@ -64,7 +70,7 @@ def main(spectra, output, objid, overwrite, telluric, recover_cycles):
             from .coadd_qc import stabilize
         else:
             from coadd_qc import stabilize
-        recovered = stabilize(list(zip(paths, objids)), output, overwrite)
+        recovered = stabilize(list(zip(paths, objids)), output, overwrite, **({"spike_guard": True} if spike_guard else {}))
         if recovered:
             click.echo("Recovered rejection cycle. Review REJCYCLE and REJFINAL in the FITS header.")
     if not recovered:

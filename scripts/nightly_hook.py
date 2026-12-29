@@ -114,7 +114,12 @@ def refresh(stage, params, key, error, auto_open=False, open_log=None):
         run = None
         if key == "raw":
             run = max((Path(params["output"]) / day).glob("run-*"), default=None)
-        path = build(day, root, run=run)
+        options = (
+            {"absolute_slit_loss": True}
+            if os.getenv("NOT_DRP_ABSOLUTE_SLIT_LOSS") == "1"
+            else {}
+        )
+        path = build(day, root, run=run, **options)
         click.echo(f"Nightly log  {path}")
         if error or not auto_open or open_log is False:
             continue

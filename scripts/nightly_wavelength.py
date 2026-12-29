@@ -127,6 +127,7 @@ def measure_line(delta, observed, residual):
     peak = np.max(abs(r[near]))
     return dict(
         offset_A=float(shift),
+        fwhm_A=float(2.35482*width),
         formal_error_A=float(np.sqrt(cov[3, 3])),
         residual_fraction=float(peak / amp),
     )
@@ -190,7 +191,7 @@ def sky(frame):
     return (
         dict(
             lines=[
-                dict(vacuum_A=float(w), measurement=m) for w, m in zip(OXYGEN, results)
+                dict(vacuum_A=float(w), measurement=m, velocity_kms=float(299792.458*m["offset_A"]/w) if m else None) for w, m in zip(OXYGEN, results)
             ],
             velocity_factor=float(factor),
             flags=flags,

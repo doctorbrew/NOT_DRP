@@ -249,8 +249,11 @@ Expand each exposure under **Emission lines**. The checks use the selected
 trace and preserve the extraction, pixel masks and redshift decisions.
 
 - **Point and extended light** fits the spatial profile in each rectified
-  wavelength row within ±28 pixels. A Moffat point source, a centred
-  Gaussian of FWHM 26 pixels and a linear residual sky share the fit.
+  wavelength row within ±28 pixels. A Moffat point source, an extended
+  profile and a linear residual sky share the fit. Compare centred and
+  asymmetric profiles of FWHM 26 or 32 pixels at offsets up to 9 pixels.
+  One shape is selected across the exposure. Fit well-separated stellar
+  neighbours simultaneously and mask other neighbours.
   Inspect the input, both components and the residual on separate display
   scales. Compare signed counts within ±5 pixels on a common scale.
   The PSF uses the acquisition estimate where available and otherwise
@@ -372,7 +375,7 @@ diagnostics from revision `eb51ee7`. All distances use ALFOSC DET01 pixels.
   uses two flanking sky bands with a linear model per rectified row, 150
   shared-sky noise trials and ±2 pixel shifts. The log shows both fits,
   residuals and observed width difference when supported. Otherwise it gives
-  the reason the comparison was withheld. No automatic host subtraction follows.
+  the reason the comparison was withheld. This comparison alone cannot trigger subtraction.
 - **2D line windows** shows pre-sky and saved-sky cutouts on a common
   wavelength grid and native spatial profiles with continuum covariance.
   The weak search keeps up to 12 peaks, 72 seeds and three tentative pairs.
@@ -504,6 +507,55 @@ of intrinsic features and residual absorption before scientific use.
   describe the saved product after any reduction corrections. A low
   residual does not rule out an offset of the object within the slit.
 
+### Automatic point-source spectra
+
+The nightly builder checks the sky position, through-slit peak and detector
+trace together. It requires a unique trace within 0.8″ of both predictions,
+agreement of the two predicted positions within 0.8″, registration RMS
+below 0.25″, and an inside-slit placement. Check dithered observations
+individually. A detector displacement can break the match. A reviewed
+finding chart can supply a position when TNS is missing. In the acquisition
+cache, use `finding_charts.json` keyed by exact target with `ra_deg`,
+`dec_deg` and a nonempty `source`. A disagreement above 0.3″ with TNS
+requires review. Regenerate the acquisition after changing the cache.
+
+For an eligible trace, the host-subtracted spectrum is the flux-calibrated
+point coefficient of the simultaneous 2D fit. The conversion uses the
+matching boxcar flux per count. It requires an acquisition PSF from at
+least three stars and spatial evidence for a distinct source. A trace-width
+proxy suffices only for diagnostic maps. Compact host light can remain.
+
+- Require valid pixels within ±5 pixels, reduced χ² below 5 and absolute
+  point–host correlation below 0.95. Vary seeing by ±10%, centroid by
+  ±0.35 pixel and host width by +20%. Reject rows that move by more than
+  30% of the absolute point amplitude plus two conditional errors.
+- Require the native optimal mask and positive inverse variance, a consistent
+  wavelength grid and a usable response. At least 100 rows and half the
+  sampled range must survive. Review any missing response history separately.
+- Read `SPECTRUM` in each FITS. Use `VALID` with `WAVE`, `FLUX`, `ERROR`
+  and `MODEL_SPREAD`. Invalid fluxes and errors are NaN. `ORIGINAL_OPT`
+  preserves the parent extraction for comparison. `ERROR` is conditional
+  on the fitted model and omits spectral covariance. `MODEL_SPREAD` measures
+  sensitivity to assumptions. It is not a calibrated standard deviation.
+  The primary header records `HOSTSUB`, `SLITCOR`, `TRACEID` and input hashes.
+  `METADATA` stores UTF-8 JSON with the model and provenance.
+
+With `--absolute-slit-loss`, write another FITS with flux and error divided
+by the full point-source transmission T at each observed wavelength.
+Use only 4000–9000 Å, T ≥ 0.20 and transmission spread below half of T.
+The spread samples seeing and centring offsets and contributes in quadrature
+to the model sensitivity. The result estimates light lost at the target slit.
+The standard star, guiding drift and absolute flux scale still require
+independent checks. Rebuilding without the flag omits this product from
+the log and keeps earlier files on disk. Neither mode edits parent spectra.
+
+The nightly JSON lists products or withholding reasons under
+`validation.science_products`. Sibling dated reports allow joint redshift
+checks and comparison of the Hα blend along the slit. The latter aligns the
+directed slit axes within 10°, reverses opposite directions and matches
+spatial resolution. Profiles are normalized for shape comparison. Differences
+in seeing, extraction and centring can mimic evolution.
+
 ### Slit losses at the observed peak
 
 The QC view shows a stellar profile, across-slit differential atmospheric
@@ -578,7 +630,7 @@ offset. An along-slit dither alone does not move the image across the
 slit. The automatic calculation assumes the acquisition offset persists
 for the associated exposures. It excludes guiding drift, host light,
 finite extraction apertures and losses in the calibration standard.
-No flux correction is applied. Validate the wavelength dependence on
+The original flux stays intact. Validate the wavelength dependence on
 independently centred standards before using it for continuum fits.
 
 ### Calibration controls

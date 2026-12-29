@@ -135,7 +135,7 @@ class ContaminationTests(TestCase):
             lsf_values=np.array([14, 15, 16]),
         )
         result = unresolved(r, data)
-        self.assertAlmostEqual(result["He II 4686"]["fraction"], 0.95, places=2)
+        self.assertAlmostEqual(result["He II 4686"]["fraction"], 0.95, delta=.028)
         self.assertEqual(result["Hβ"]["fwhm_A"], 15)
         self.assertNotIn("upper_counts", result["C IV 5801/5812"])
         data["em_contrast"][abs(w - 4687) < 5] = 100.0
@@ -165,7 +165,9 @@ class ContaminationTests(TestCase):
         self.assertEqual(len(a["tests"]), 3)
         for t in a["tests"]:
             self.assertGreater(t["upper_counts"], 0)
-            self.assertAlmostEqual(t["fraction"], 0.95, places=2)
+            # Independent validation and estimation samples both have Monte Carlo error.
+            error = np.sqrt(2 * .95 * .05 / a["draws"])
+            self.assertLess(abs(t["fraction"] - .95), 4 * error)
         s["em_contrast_err"] *= 2
         self.assertAlmostEqual(
             qa.limits(r, s)["tests"][0]["upper_counts"],

@@ -48,7 +48,8 @@ def window_limit(w, y, error, z, width, definition, draws=2000):
     measured = measurement["counts"]
     null = background @ weights[used]
     upper = (max(0.0, measured) - np.quantile(null, 0.05)) / gain
-    recovered = (background + upper * profile[used]) @ weights[used]
+    holdout = rng.normal(size=background.shape) * noise
+    recovered = (holdout + upper * profile[used]) @ weights[used]
     return dict(
         upper_counts=float(upper),
         fraction=float(np.mean(recovered > measured)),
