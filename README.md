@@ -1,483 +1,517 @@
 # NOT/ALFOSC Data Reduction Pipeline
 
-This data reduction pipeline is set on top of [PypeIt](https://pypeit.readthedocs.io/en/develop/index.html). It was originally developed by [Tassio Schweyer](https://gitlab.com/welterde/pypeit_alfosc_env) and since then modified and expanded.
+NOT_DRP uses [PypeIt](https://pypeit.readthedocs.io/) to turn raw ALFOSC
+long-slit exposures from the Nordic Optical Telescope into flux-calibrated
+spectra. The local [nightly log](#nightly-reduction-log) shows where the
+target fell on the slit, which traces entered the coadd and how the
+calibration and sky subtraction affected the spectrum.
 
-# Installation
+The checked extraction workflow below is for **Grism 4 spectra with a positive
+continuum**. For other setups or source types, use [direct PypeIt
+reduction](#direct-pypeit-reduction) and inspect the extraction yourself.
+The pipeline builds on [Tassio Schweyer's original ALFOSC environment](https://gitlab.com/welterde/pypeit_alfosc_env).
 
-Create the dedicated Python 3.11 / PypeIt 3.0.0 environment from the repository root:
+[Quick start](#quick-start) · [Reduction options](#reduction-options) ·
+[Nightly log](#nightly-reduction-log) · [Fritz upload](#upload-to-fritz) ·
+[Tests](#running-the-tests)
+
+## Repository layout
+
+| Location | Contents |
+| --- | --- |
+| [scripts/](scripts/) | Reduction commands, acquisition checks, nightly reports and upload helpers |
+| [etc/sensfunc.par](etc/sensfunc.par), [telluric_ALFOSC.par](telluric_ALFOSC.par) | Standard-star and telluric fit settings |
+| `raw/` | Nightly ZIP archives, original FITS frames and imported inventories |
+| `datasets/` | One PypeIt configuration per night and target, including standards |
+| `calibs/`, `sci/` | PypeIt calibrations, 1D and 2D spectra, trace catalogues and extraction evidence |
+| `sens/` | Validated sensitivity functions and diagnostic PDFs |
+| `QA/` | PypeIt diagnostics, acquisition runs, cached references and nightly logs |
+| [docs/](docs/) | Observing checks, methods, limitations and the [original audit](docs/audit/README.md) |
+| [tests/](tests/), [validation/](validation/README.md) | Offline unit tests and separate multi-night validation with observing data |
+
+## Pipeline
+
+```text
+Raw FITS → per-target .pypeit files → extraction
+
+Standard spectrum → sensitivity function ─┐
+Science spectra ──────────────────────────┴→ flux calibration → coadd
+
+Coadd ─┬→ ASCII exports
+       └→ telluric fit → corrected FITS → optional corrected ASCII
+```
+
+The examples write the coadd and ordinary ASCII exports in the repository
+root. Telluric fits go under `telluric/` beside the coadd. Keep the directory
+layout intact so the log and exporter can find the contributing exposures.
+
+## Quick start
+
+Run the commands from the **repository root** in the same shell. The example
+uses the 2024-12-07 target and standard from [the validation set](validation/controls.json).
+Supply your own data and substitute your observing date, names and measured
+trace positions. Exposures after midnight belong to the same observing night.
+
+### 1. Set up the environment
 
 ```bash
 conda env create -f environment.yml
 conda activate not-drp
+python scripts/create_datasets.py --help
 ```
 
-Alternatively, install `requirements.txt` in a Python 3.11 virtual environment.
-The requirements include the script and notebook dependencies. Keep helper modules
-in `scripts/`; copying them into a global Python installation is unnecessary.
-The S/N, export and PyNOT plots use LaTeX and dvipng and write PDF and
-300 dpi JPG pairs. Use `--no-plot` for ASCII export without TeX.
+The [Conda environment](environment.yml) selects Python 3.11 and installs
+[the dependencies](requirements.txt), including PypeIt 3.0.0 and JupyterLab.
+In an existing Python 3.11 virtual environment, use
+`python -m pip install -r requirements.txt`. Keep older environments available
+for archived spectra because PypeIt FITS data models can change between versions.
 
-PypeIt 3.0 is the supported target for single-exposure coaddition and PCA telluric
-correction. Keep older PypeIt environments for existing reductions; upgrading the
-engine does not upgrade the data model of previously reduced FITS files.
+Install LaTeX and `dvipng` for acquisition, nightly, S/N and export figures
+(PDF and 300 dpi JPG). The ASCII export command accepts `--no-plot` to skip
+its own figures.
 
-# Usage
+### 2. Import the night and select calibrations
 
-All commands need to be executed with the current working directory being in the top directory of this git repository (directory where this README is located).
-
-## Prepare observations
-
-Place a nightly ZIP in `raw/YYYY-MM-DD.zip` and run
+Place the archive at `raw/2024-12-07.zip`. If you already have the original
+FITS files, put the science, standard, lamp, bias and acquisition frames
+directly in `raw/2024-12-07/` and skip the `prepare_dataset.py` command.
 
 ```bash
-python scripts/prepare_dataset.py 2020-07-07
+day=2024-12-07
+target=ZTF24aapvieu
+standard=SP1045+378
+dataset="datasets/${day}-${target}.pypeit"
+science="sci/${day}-${target}"
+coadd="${target}_combine.fits"
+
+python scripts/prepare_dataset.py "$day"
+python scripts/create_datasets.py "$day" --target "$target" --target "STD-$standard" \
+  --report "QA/${day}-lamps.json"
 ```
 
-The importer stages `A*.fits` from the dated `alfosc/` and `alfosc/calib/`
-directories, writes a fixed-width `head.info` inventory and refuses to replace
-an existing night. Add `--cleanup` to remove the ZIP only after every file
-has been imported. For a manually retrieved night, put the original science
-and calibration frames in `raw/YYYY-MM-DD/`.
+To prepare the whole night, omit both `--target` options. Review the lamp
+selections in `QA/2024-12-07-lamps.json` and the generated
+`.pypeit` files in `datasets/`. Open `QA/nightly/2024-12-07/index.html`
+and check **Acquisition** before assigning a spectrum to the transient.
+An **OUTSIDE** warning can accompany a strong galaxy trace. See
+[lamp selection](#lamp-selection) and [slit placement](#slit-placement)
+if a target is rejected or its position is uncertain.
+
+### 3. Extract the standard and science spectra
+
+Measure the expected spatial position for each dataset independently. The
+example uses pixel 249 for both. Start with fresh science directories.
 
 ```bash
-python scripts/create_datasets.py 2020-07-07 --report lamps.json
+python scripts/reduce_checked.py "datasets/${day}-STD-${standard}.pypeit" --spat 249
+python scripts/reduce_checked.py "$dataset" --spat 249
 ```
 
-Review the selected files in `datasets/`. The optional JSON report needs
-a new filename and records selections, exclusions and failures by target.
-An existing configuration is retained unless you specify `--overwrite`.
-If a target fails, other datasets are kept and the command exits nonzero.
-Repeat `--target NAME` to limit processing. Prefix standards with `STD-`.
+Check the printed raw filenames, trace IDs and median S/N against **Extraction**
+in the log. Inspect the 2D sky subtraction and spatial profiles. Keep each
+`spec1d*.txt` catalogue alongside its `spec1d*.fits` file for trace selection.
 
-- Original spectroscopic filenames must match FILENAME. Bias frames must
-  match the detector window and binning. Lamps also need matching grism,
-  slit and filters, within one degree and `--max-hours` (default 2) of
-  **every** exposure in the block.
-- Review missing flats before allowing setup-matched off-target flats.
-  Use `--offset-flats` for science or `--standard-offset-flats` for standards.
-  Each applies only when no local flats qualify. To allow older standard
-  flats use `--standard-flat-hours 12`. Arc limits remain unchanged.
-- For a separate crop use
-  `python scripts/trim_image.py --bounds 60 450 10 1800 image.fits`.
-  Bounds are zero-based, end-exclusive x and y intervals. This writes
-  `image_trim.fits`, translates reference pixels and supported sections,
-  and refuses unsupported geometry or an existing output. Keep original
-  images for dataset preparation.
+### 4. Calibrate the flux
 
-## Nightly reduction log
+```bash
+python scripts/create_sensfunc.py "$day" --standard "$standard"
+python scripts/apply_fluxcal.py --dry-run "$science"/spec1d*.fits
+```
 
-Open `QA/nightly/YYYY-MM-DD/index.html` and start with **Reduction Overview**.
-Click a placement badge to inspect the acquisition or a frame in **Exposure
-checks** to see its diagnostics. Expand the arrows for methods and file details.
+Inspect the response in **Calibrations** and confirm the dry run lists the
+intended standard for every exposure. If several responses qualify, add the
+same [`--sensfile`](#response-selection-and-partial-coverage) to both the dry
+run and the calibration command below.
 
-| Section | What to check |
+**Flux calibration modifies the input FITS files in place.** Save uncalibrated
+copies outside the science directory before continuing.
+
+```bash
+python scripts/apply_fluxcal.py "$science"/spec1d*.fits
+```
+
+### 5. Combine the exposures and export ASCII
+
+Confirm that every input belongs to the same target and setup. This example
+has one trace per exposure. For crowded fields, [select the trace in each
+catalogue](#trace-selection) before combining. The first telluric fit may
+download a model. Add `--no-telluric` to skip the fit.
+
+```bash
+python scripts/combine_spectra.py -o "$coadd" "$science"/spec1d*.fits
+```
+
+Compare the inputs and coadd in **Spectra**. Inspect any [rejection
+cycle](#coadd-rejection) and review the separate [telluric fit](#telluric-correction).
+Check the [observer and reducer names](#ascii-files-and-provenance) before
+exporting the original coadd.
+
+```bash
+python scripts/convert_spec1d.py "$coadd" "$dataset" --no-plot
+```
+
+The example produces `ZTF24aapvieu_combine.fits` and five ASCII files, from
+`ZTF24aapvieu_combine_3000.ascii` to `ZTF24aapvieu_combine_4000.ascii`.
+Check the [export metadata](#ascii-files-and-provenance) and source identity
+before sharing a file.
+
+## Reduction options
+
+The commands below reuse the shell variables from the [quick start](#quick-start).
+
+### Lamp selection
+
+The importer reads `A*.fits` from the archive's dated `alfosc/` and
+`alfosc/calib/` directories, writes a fixed-width `head.info` inventory and
+refuses to replace an existing night. With `--cleanup` it removes the ZIP
+only if every file was imported. Keep the original names matching `FILENAME`.
+
+Each standard has the prefix `STD-` in the dataset name. The optional JSON
+report needs a fresh filename. If any target fails, the command exits nonzero
+and keeps successful datasets. Existing configurations stay in place unless
+you pass `--overwrite`. Check the report for rejected or retained configurations
+before using files from a previous run.
+
+- Biases must match the detector window and binning. Arcs and flats must
+  also match the grism, slit and filters and fall within 1° and two hours
+  of **every** exposure in the block. Change the time limit with `--max-hours`.
+- If no local flats qualify, review the exclusions before using
+  `--offset-flats` for science or `--standard-offset-flats` for standards.
+  Use `--standard-flat-hours 12` to extend only the standard flat window.
+  Arcs stay local because instrument flexure can shift the wavelength solution.
+
+For a separate crop, pass `--bounds 60 450 10 1800` and the input filenames
+to [trim_image.py](scripts/trim_image.py). Bounds are zero-based, end-exclusive
+x and y intervals. The command writes `*_trim.fits`, updates reference pixels
+and supported detector sections, and refuses unsupported geometry or an
+existing output. Use originals for reduction.
+
+### Slit placement
+
+Dataset preparation and checked science extraction run [acquisition
+QA](docs/acquisition.md) automatically. They can reuse a complete run for
+unchanged inputs. Compare the open and through-slit images with the survey
+reference in the log or in
+`QA/acquisition/YYYY-MM-DD/run-*/SlitPlacement_YYYY-MM-DD.pdf`.
+
+The check uses Gaia DR3 for registration, Legacy Surveys for the reference
+image, public Fink ZTF positions and an optional TNS cross-check. It needs no
+Fritz token. **INSIDE** describes the projected position at acquisition.
+Confirm the extracted trace separately. Placement warnings do not stop PypeIt.
+
+Use `--offline` to restrict acquisition queries to cached data or
+`--no-acquisition` to skip the check. PypeIt may still download calibration
+files. To repeat acquisition QA independently, run
+`python scripts/acquisition.py "raw/$day"`.
+
+### Extraction checks and sky retries
+
+`reduce_checked.py` writes a sibling `.sky.pypeit` configuration and preserves
+the original. The default sky B-spline spacing is 1.0 pixel for standards and
+0.6 pixel for science. To verify existing products without running PypeIt,
+use `python scripts/reduce_checked.py "$dataset" --spat 249 --check-only`.
+
+The [extraction checks](scripts/alfosc_qc.py) match every science row to a
+`spec1d` header by `FILENAME` and require exactly one trace within `--radius`
+(default 4 spatial pixels) of `--spat`.
+
+| Check | Provisional requirement |
 | --- | --- |
-| Observing log | Match each target and standard to its UTC start, raw frame, slit, exposure time and airmass. |
-| Issues | Expand the count to see failed steps, missing products and warnings about source identity. |
-| Exposure checks | Compare arc RMS, [O I] sky offsets and the estimated slit loss at 5500 Å across exposures. |
-| Source review | Open a nightly collage or jump to a target for its individual figures. |
-| Acquisition | Compare the survey, open and through-slit images. Check the Fink median and catalogue position against the slit edges. |
-| Spectra | Compare each exposure with the coadd and check synthetic g and r magnitudes against public ZTF photometry. |
-| Telluric | Inspect the [atmospheric correction](docs/nightly_log.md#telluric-correction), transmission and O₂ and H₂O residuals per coadd. |
-| Contamination | Inspect [point and extended light, cosmic-ray masks, repeat redshifts and Hα limits](docs/nightly_log.md#contamination-checks). |
-| Emission lines | Check [line candidates](docs/nightly_log.md#emission-lines), [Hα wings and flash features](docs/nightly_log.md#halpha-wings-and-flash-features), [Hα along the slit](docs/nightly_log.md#trace-review), broad-base sensitivity, paired line widths, sky masks and fluxed 2D checks. |
-| Extraction | Inspect the 2D spectrum before and after sky subtraction. Check trace positions, S/N, widths and coadd membership. |
-| QC | Inspect sky line residuals, boxcar versus optimal fluxes and [slit losses](docs/nightly_log.md#slit-losses-at-the-observed-peak). The model uses the observed peak. The original spectrum is preserved. |
-| Calibrations | Review the standard, zeropoints, response curve and throughput. Check FITS history for the response used. |
-| Reduction archive | Find command outcomes, acquisition measurements, dataset files and the raw inventory. |
-| Downloads | Retrieve FITS spectra and ASCII exports by blue wavelength cutoff. Check identity warnings before sharing. |
+| Optimal extraction | Increasing vacuum wavelengths and positive median S/N |
+| 4000–9000 Å coverage | At least 90% usable samples and at least 45 of 50 intervals of 100 Å populated |
+| Negative excursions | At most 10% of usable optical samples below −5σ |
+| Bright standards | Median S/N above 10 and median absolute sky counts at most 10% of median object counts |
 
-The header offers **Pearl** (default), **Eclipse** and **Jade**.
-Figures keep their original colours. Download individual figures or nightly
-collages as PDFs or 300 dpi JPGs. See [QC thresholds](docs/nightly_log.md#exposure-and-coadd-checks)
-and [optional host extraction](docs/host_photometry.md).
+A centred, unbinned, single-slit science exposure in a 500-column window
+can trigger **one automatic sky retry** for nonpositive median S/N, excessive
+negative pixels or a missing 1D extraction with less than 20% sky support in
+the last captured pass. Standards, manual settings, `--check-only` and
+`--no-sky-retry` bypass the retry.
 
-On a local desktop, successful dataset preparation opens the
-log once per night. If you start with `reduce_checked.py`, the first successful
-science extraction opens it. Later steps update the file. Reload the tab to
-see new products. Use `--no-open-log` to skip opening or `--open-log` to
-open it again. To reopen a saved log without rebuilding it, run
+The [retry](scripts/sky_retry.py) uses a 2.5″ boxcar radius and 0.6 pixel
+spacing. It starts with 8–42% and 58–92% of the slit, excludes the central
+40% for a missing trace and trims around other traces. At least 15% must
+remain on each side. Inspect `reduction-evidence/sky-retry.json`, the sky,
+the spatial profile and the red flux. Extended light can affect both bands.
+The first products stay in `.<dataset>-first` on success. A failed retry
+restores them and saves any failed trial in `.<dataset>-failed-retry`.
 
-```bash
-python scripts/nightly_log.py 2026-12-19 --open-only
-```
+For manual comparisons, vary one of `--sky-spacing` (0.6, 0.8 or 1.0 pixel),
+`--boxcar-radius` (1.5 or 2.5 arcsec) or `--sky-regions` (clear slit ranges
+in percent, e.g. `5:42,58:95`) at a time. Use fresh output directories and
+keep the masters, standard and trace fixed. Compare optimal and boxcar fluxes
+with the 2D residuals. See [trace trials](docs/nightly_log.md#optional-trace-trials)
+for additional diagnostics, including failed extractions.
 
-To rebuild offline from saved products, including after direct PypeIt commands, run
+### Direct PypeIt reduction
 
-```bash
-python scripts/nightly_log.py 2026-12-19
-```
-
-See [nightly logs](docs/nightly_log.md) for archived reductions, supported
-layouts and file provenance.
-
-### Host subtraction and absolute slit losses
-
-Each nightly rebuild automatically attempts **host subtraction** for supported
-ALFOSC Grism 4 exposures. Download the separate point-source FITS from the log.
-Check the residual map and `VALID` mask before use. Poor placement, ambiguous
-traces or an unreliable fit leave a reason in the exposure review.
-
-**Absolute slit-loss correction is off by default.** To additionally divide the
-host-subtracted spectrum and its statistical errors by the model transmission,
-run
+To run step 3 directly with PypeIt, use `run_pypeit "$dataset"` on a reviewed
+configuration. For a parallel batch, list the original configurations explicitly
+to exclude generated sky and retry files. Set `-P` to the number of concurrent
+reductions.
 
 ```bash
-python scripts/nightly_log.py 2026-12-19 --absolute-slit-loss
+printf '%s\0' "datasets/${day}-STD-${standard}.pypeit" "$dataset" | xargs -0 -P 2 -n 1 run_pypeit
 ```
 
-For automatic refreshes during a reduction, set
-`export NOT_DRP_ABSOLUTE_SLIT_LOSS=1` and unset it afterwards. This setting
-applies to the reduction hooks. Standalone log builds use the CLI flag.
-Neither product replaces the PypeIt extraction, coadd or upload input.
-See [selection and uncertainties](docs/nightly_log.md#automatic-point-source-spectra).
+Direct PypeIt commands bypass the acquisition and extraction checks and
+the nightly log hooks. Inspect each output and [rebuild the log](#nightly-reduction-log).
 
-## Check acquisition and slit placement
+### Response selection and partial coverage
 
-`create_datasets.py` automatically plots ALFOSC science acquisitions before
-lamp selection. `reduce_checked.py` also runs the check for science datasets
-and reuses complete results for unchanged raw files. Inspect the printed
-status and `QA/acquisition/YYYY-MM-DD/run-*/SlitPlacement_YYYY-MM-DD.pdf`
-before assigning a spectrum to a transient. An **OUTSIDE** warning can
-coexist with a successful extraction of a bright galaxy.
+`create_sensfunc.py` takes the exact name after `YYYY-MM-DD-STD-`. Omit
+`--standard` to process all reduced standards for the night. The command
+stages each fit and checks its setup, time, slit and response grid before
+publishing `sens/MJD-spec1d_*.fits`. For Grism 4 the grid must identify one
+standard trace passing the extraction checks. Even with `--overwrite`, a
+failed fit leaves the existing response intact.
 
-The check uses public Fink ZTF detections for the transient centroid,
-an optional TNS catalogue cross-check, Gaia DR3 for registration and
-Legacy Surveys for the reference image. No Fritz token is needed for QA.
-Use `--offline` to restrict acquisition QA to local data or `--no-acquisition`
-to skip it. The check is advisory and does not change the reduction.
-For previous nights, regenerate just the plots with
+Inspect the zeropoints, calibrated standard and throughput, especially near
+4000 Å and beyond 9000 Å. The fit settings include `polyorder` and
+`hydrogen_mask_wid` in [etc/sensfunc.par](etc/sensfunc.par).
+Automatic calibration requires **one compatible response per frame**.
+
+- `PYP_SPEC`, `DISPNAME` and `BINNING` must match. The standard slit must be
+  at least as wide as the science slit. The default `--max-hours` is 12.
+- The increasing response grid must cover every optimal and boxcar
+  wavelength above 1 Å, including masked pixels that PypeIt evaluates.
+- Grism 4 requires positive optical zeropoints and usable standard coverage.
+  When a model is present, the 90th percentile of the absolute fractional
+  residual must be at most 10%. Older responses without a model skip this test.
+
+To select a reviewed file explicitly, use its full path. Keep `--sensfile`
+when removing `--dry-run` to apply the calibration. The same checks apply.
 
 ```bash
-python scripts/acquisition.py raw/2026-12-19
+response=sens/60652.1412485-spec1d_ALHl070347-SP1045+378_ALFOSC_20241208T032323.873.fits
+python scripts/plot_sens.py "$response"
+python scripts/apply_fluxcal.py --dry-run --sensfile "$response" "$science"/spec1d*.fits
 ```
 
-See [acquisition QA](docs/acquisition.md) for the selection rules, output
-files and limitations. The plots use the same LaTeX setup as other diagnostics.
+For incomplete Grism 4 coverage, add `--partial-dir reviewed` with an explicit
+`--sensfile` to calibrate **copies in a new directory**. The copies preserve
+wavelengths and counts. Unsupported pixels have false masks and zero flux
+inverse variance. Use the extraction mask and positive finite flux inverse
+variance even within `SENSBLUE` and `SENSRED`. Check `OPTWMIN`, `OPTWMAX` and
+`OPTNOUT` or their boxcar equivalents for each trace. The log continues to
+look in the configured science directory.
 
-## Reducing all datasets
-
-> run_pypeit datasets/2020-07-07-STD-SP2209+178.pypeit
-
-(same for each dataset)
-
-If you want to process multiple data sets at ones do 
-
->ls datasets/2020-07-07-*.pypeit | xargs -P 8 -n 1 run_pypeit
-
-The parameter `P` controls the number of parallel sessions.
-
-For positive-continuum ALFOSC Grism 4 spectra, use the checked reduction
-with an expected spatial position measured from the frame. For example, for
-a trace near pixel 249 in a fresh reduction directory, run
-
-```bash
-python scripts/reduce_checked.py datasets/2020-07-07-STD-SP2209+178.pypeit --spat 249
-```
-
-This opt-in PypeIt 3.0.0 preset writes a sibling `.sky.pypeit` file with
-1.0-pixel sky B-spline spacing for `-STD-` datasets and 0.6 for science.
-The input file stays intact. The command
-checks every science row against the spec1d FILENAME headers and requires
-one trace per exposure within `--radius` (default 4 pixels). An exit code
-of zero from PypeIt alone cannot establish that extraction succeeded.
-Use `--check-only` on an existing dataset to check its outputs without running
-PypeIt. For other setups or source types, inspect the extraction directly
-with the standard PypeIt workflow.
-
-For a controlled comparison, vary `--boxcar-radius` (1.5 or 2.5 arcsec)
-and `--sky-spacing` (0.6, 0.8 or 1.0 pixel) separately. The boxcar radius
-is distinct from the spatial matching tolerance `--radius`. Keep the same
-masters, standard and trace, use a fresh directory per run, and compare OPT,
-BOX, 2D sky residuals and the spatial profile. The default boxcar radius
-comes from PypeIt. A better match to an archive alone does not establish
-a better extraction.
-
-For centred science targets, a failed automatic extraction can trigger
-**one sky retry**. This applies to unbinned, single-slit 500-column windows
-with a nonpositive median S/N, excessive negative pixels, or a missing 1D
-spectrum with less than 20% sky support in the final captured pass.
-Standards, manual settings, `--check-only` and `--no-sky-retry` bypass it.
-
-The retry uses a 2.5″ boxcar radius and 0.6 px spacing. It starts with
-8–42% and 58–92% of the slit, excludes 30–70% if a trace is missing, and
-trims around other extracted traces. It requires at least 15% remaining
-on each side. The first products stay in the hidden sibling
-`.<dataset>-first`. A failed retry restores the first products and keeps
-any failed trial in `.<dataset>-failed-retry`. The nightly log flags a
-recovery and the selected regions are saved in
-`reduction-evidence/sky-retry.json`. Inspect the sky, spatial profile
-and red flux before using a recovery. Extended sources can contaminate
-both bands even when the extraction passes.
-
-For manual review, use a fresh directory and try `--sky-spacing 1.0`
-or supply measured clear slit percentages with `--sky-regions`.
-
-The checks require increasing optimal wavelengths, positive median S/N,
-at least 90% usable samples within 4000–9000 Å and coverage of at least
-45 of 50 intervals of 100 Å. They flag more than 10% of usable optical
-samples below −5σ, even with a positive median. Bright standards also
-require median S/N above 10 and a median absolute sky to object count
-ratio of at most 10%. These provisional checks assume a positive continuum.
-
-Notes:
-* The wavelength calibration is in [vacuum](https://pypeit.readthedocs.io/en/release/calibrations/wave_calib.html).
-* Review the lamp report before permitting offset flats. Keep arcs local to the target because instrument flexure can shift the wavelength solution.
-* From the PypeIt Manual: 
-  >Whenever you upgrade PypeIt, beware that this may include changes to the output file data models. These changes are not required to be backwards-compatible, meaning that, e.g., pypeit_show_2dspec may fault when trying to view spec2d* files produced with your existing PypeIt version after upgrading to a new version. The best approach is to always re-reduce data you’re still working with anytime you update PypeIt.
-
-## Creating sensitivity function
-
-Select the exact name following `DAY-STD-` or omit `--standard` to process
-every reduced standard from that night.
-
-```bash
-python scripts/create_sensfunc.py 2020-07-07 --standard SP2209+178
-```
-
-The generator stages each candidate separately, checks its setup, time,
-slit and response grid, and publishes it as `sens/MJD-spec1d_….fits`.
-For ALFOSC Grism 4, the response wavelength array must identify a unique
-standard trace passing the extraction checks above. Generation and flux
-calibration share the response checks below. Even with `--overwrite`,
-a failed fit or rejected candidate leaves the previous response intact.
-Older responses with no model report that the residual check was skipped.
-
-If you want to inspect the sensitivity function at a later stage do
-
-> scripts/plot_sens.py sens/59038.2281.fits
-
-Notes:
-* Inspect the flux calibration very carefully. The regions at ~4000 Å and >9000 Å can be challenging. To tweak the flux calibration, modify the options `polyorder`, `hydrogen_mask_wid` in `etc/sensfunc.par`.
-
-## Flux calibrating spectra
-
-Tested with PypeIt 3.0.0. Preview selection with `--dry-run`. Automatic selection requires exactly
-one compatible response per frame. If several pass, choose a reviewed
-file with `--sensfile`. This still checks setup, age, coverage and quality.
-For example, replace the example paths with your own.
-
-```bash
-python scripts/apply_fluxcal.py --dry-run --sensfile sens/standard.fits sci/target/spec1d*.fits
-python scripts/apply_fluxcal.py --sensfile sens/standard.fits sci/target/spec1d*.fits
-```
-
-By default PypeIt fluxes spec1d files in place. Keep uncalibrated copies. Response
-checks require matching PYP_SPEC, DISPNAME and BINNING, DATE-OBS within
-`--max-hours` (default 12), and an ALFOSC standard slit at least as wide as
-the science slit. By default, every wavelength above 1 Å, including masked
-pixels from OPT and BOX, must fit the response grid because PypeIt 3
-evaluates them. Review grid extremes and extrapolated response ends manually.
-
-Automatic matching checks headers and one increasing sensitivity grid.
-Grism 4 responses require positive optical zeropoints, usable standard
-coverage and, when available, a 90th percentile absolute fractional
-standard/model residual of at most 10%. Review standards individually.
-
-For a reviewed ALFOSC Grism 4 response with incomplete coverage, use
-`--partial-dir` to write calibrated copies in a **new directory**. The
-explicit standard, slit, setup, age and quality checks still apply.
-
-```bash
-python scripts/apply_fluxcal.py --partial-dir reviewed --sensfile sens/standard.fits sci/target/spec1d*.fits
-```
-
-Only staged copies use a temporary wavelength sentinel. The published copies
-retain the input wavelengths and counts. Unsupported pixels have false masks
-and zero flux inverse variance. Never interpret their placeholder zeros as
-measurements. Read SENSBLUE and SENSRED for the response limits, and
-OPTWMIN, OPTWMAX and OPTNOUT (or BOX equivalents) for each trace. Require
-the extraction mask and positive finite flux inverse variance even inside
-those bounds. Fully covered extractions preserve the native PypeIt mask
-to avoid changing subsequent coadd grids. No extrapolation is enabled.
-
-## Inspecting spectra
-
-> pypeit_show_1dspec sci/*/spec1d_ALDg070110-ZTF20abfehpe_ALFOSC_2020Jul08T000441.463.fits --flux
-
-To plot SNR over wavelength for a spec
-> scripts/plot_snr.py sci/*/spec1d_ALDg070088-ZTF18acqugen_ALFOSC_2020Jul07T221416.630.fits
-
-Notes:
-* For `plot_snr.py`, use `--objid` to select the FITS extension (default: 1).
-
-
-Each newly calibrated spectrum records the response filename, SHA-256,
-observation date and age. The nightly log flags a missing or changed response
-and separations over 12 hours. For a discrepancy with an older reduction,
+Calibrated files record the response filename, SHA-256, observation date
+and separation in hours. The log flags missing or changed responses and
+separations over 12 hours. For discrepancies with an older reduction,
 [compare counts and sensitivity separately](docs/nightly_log.md#calibration-controls).
 
-## Combining spectra
+### Trace selection
 
-> scripts/combine_spectra.py -o ztf20aau_combine.fits sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009*.fits
-
-Will combine the spec1d frames into the destination file specified with `-o`
-
-One input exposure is also accepted with PypeIt 3.0. It follows PypeIt's normal
-coadd path and produces its standard output format, including pixel masks.
-`scripts/combinenew_spectra.py` is a compatibility entry point to the same command.
-PypeIt 1.14 rejects single-exposure coaddition and is not supported for that path.
-
-For multiple traces, supply `--objid` with a zero-based catalogue index or exact name. Check that the choice refers to the same target in every exposure.
-
-Use the option `--overwrite` if you want to overwrite the previous instance.
-
-For local ALFOSC Grism 4 validation with PypeIt 3.0.0, use explicit trace
-names from each catalogue to inspect rejection cycles.
+Inspect the `name` column in each `spec1d*.txt` catalogue. Verify the spatial
+position in the 2D spectrum even when only one trace is present. For the
+example's two exposures, the same source has different trace IDs.
 
 ```bash
-python scripts/coadd_qc.py --input first.fits SPAT0248-SLIT0250-DET01 \
-  --input second.fits SPAT0249-SLIT0250-DET01 --report masks.json
+first="$science/spec1d_ALHl070376-${target}_ALFOSC_20241208T052541.210.fits"
+second="$science/spec1d_ALHl070377-${target}_ALFOSC_20241208T055051.539.fits"
+pypeit_show_1dspec "$first" --flux
+python scripts/plot_snr.py "$first" --objid 1
 ```
 
-The report follows the default mask updates until a repeat or 20 passes,
-including oscillating input wavelengths and zero-based pixel indices.
+| Command | How to select a trace |
+| --- | --- |
+| `plot_snr.py` | `--objid` is the FITS extension number, default 1. |
+| `convert_spec1d.py` on an extraction | `--objid` takes an exact catalogue name or **zero-based** row index. |
+| `combine_spectra.py` | Use `--objid` when the same name or index applies to all inputs. Otherwise supply one exact `--trace` per input in file order and omit `--objid`. |
 
-By default the command writes only a new JSON report. It leaves the spectra and
-coaddition settings unchanged. Use flux-calibrated optimal extractions
-of the same target and setup. The stock replay follows the PypeIt 3.0.0
-defaults beyond the normal five passes to diagnose the rejection masks.
-A single input reports `single`. A repeated, unchanged mask gives `stable`,
-a longer repetition gives `cycle`, and no repetition within 20 passes gives
-`limit`. Exposure numbers follow the input order starting at one. Inspect
-the affected wavelengths in the individual spectra before measuring lines.
+To use the two trace IDs explicitly, replace the coadd command in step 5
+with the following command.
 
-For multi-exposure ALFOSC Grism 4 coadds the default command also saves
-`<output>.rejection.json`. The nightly log checks its input and coadd hashes
-and highlights cycles or a pass limit. This replay can extend beyond the
-number of iterations used to write the FITS.
+```bash
+python scripts/combine_spectra.py -o "$coadd" \
+  --trace SPAT0248-SLIT0250-DET01 --trace SPAT0249-SLIT0250-DET01 \
+  "$first" "$second"
+```
 
-When the spatial IDs differ, repeat `--trace` once per input in file order,
-using the full IDs from each catalogue. Omit `--objid` in this mode.
-For a confirmed cycle, create a separate coadd for comparison.
+PypeIt 3.0.0 also accepts a single exposure and writes a standard OneSpec
+with pixel masks. The [older command](scripts/combinenew_spectra.py) calls
+the same implementation. Use `--overwrite` only to replace an existing coadd.
+
+### Coadd rejection
+
+For multi-exposure Grism 4 coadds, `combine_spectra.py` attempts to save
+`<output>.rejection.json`. The nightly log checks the input and coadd hashes.
+The diagnostic replays rejection for up to 20 passes, which can extend beyond
+the iterations used to write the FITS. To inspect the two exposures from
+[trace selection](#trace-selection) separately, choose a fresh report filename.
+
+```bash
+python scripts/coadd_qc.py --input "$first" SPAT0248-SLIT0250-DET01 \
+  --input "$second" SPAT0249-SLIT0250-DET01 --report "QA/${day}-masks.json"
+```
+
+The report labels one input `single`, an unchanged mask `stable`, a repeating
+sequence `cycle` and no repeat within 20 passes `limit`. Inspect the affected
+wavelengths in each exposure before measuring lines. Exposure numbers start
+at one and pixel indices at zero.
+
+For a confirmed cycle, make a **separate comparison coadd** with measured
+stack wavelengths and permanent rejection. Stable inputs use the usual PypeIt
+path. A replay that reaches the limit stops for review.
 
 ```bash
 python scripts/combine_spectra.py --recover-cycles --no-telluric \
-  -o reviewed_combine.fits first.fits second.fits
+  -o "${target}_reviewed_combine.fits" \
+  --trace SPAT0248-SLIT0250-DET01 --trace SPAT0249-SLIT0250-DET01 \
+  "$first" "$second"
 ```
 
-For two inputs, add `--spike-guard` to this recovery command to test isolated
-spikes. Inspect narrow emission in both individual spectra before adopting
-the result. The guard is experimental and disabled by default.
+Check `REJPER` (cycle length), `REJPASS` (recovery passes), `REJCYCLE`
+(cycling pixels) and `REJFINAL` (final rejections) against the original traces.
+For exactly two exposures, the experimental `--spike-guard` option tests
+isolated positive spikes. A spike must exceed a uniquely matched peer by
+five combined errors and its local neighbours by six single-pixel errors.
+Inspect narrow emission in both inputs before adopting a recovery.
 
-This opt-in path uses measured stack wavelengths and permanent rejection
-only after a repeated mask cycle. Stable inputs use the usual PypeIt command.
-A replay that reaches 20 passes without repeating stops for review.
-Check the FITS header for `REJPER` (cycle length), `REJPASS` (recovery
-passes), `REJCYCLE` and `REJFINAL` (JSON lists of exposure number and
-pixel index for cycling and finally rejected pixels). Examine changes
-against the native traces before using the result. The usual telluric step
-can run on the recovered coadd when you omit `--no-telluric`.
+For a diagnostic comparison only, add `--experimental` to **`coadd_qc.py`**.
+Its `--experimental-output trial.fits` option writes a new `QAONLY` file for a
+stable trial or a single trace on its native grid. The nightly science list
+and ASCII exporter exclude these files.
 
-Add `--experimental` to compare measured stack wavelengths and permanent
-rejection against the stock masks in the JSON report. With exactly two
-inputs, `--spike-guard` also tests isolated positive spikes. A spike must
-exceed a uniquely matched peer by five combined errors and its local
-neighbours by six single-pixel errors. Inspect the affected wavelengths,
-especially around narrow lines. Convergence alone does not establish accuracy.
+### Telluric correction
 
-Use `--experimental-output trial.fits` to request a new diagnostic file.
-For multiple exposures it requires a stable trial. For one trace it keeps
-the native sampling without rejection. Either trial option enables the
-experiment. These files carry `QAONLY` and are excluded from nightly science
-products and ASCII export. The production combination command is unchanged.
+By default, `combine_spectra.py` attempts a [PCA telluric fit](telluric_ALFOSC.par)
+after a flux-calibrated ALFOSC coadd. The original coadd remains available
+even if the fit fails and is the default for ASCII export and photometry.
 
-Compare a flux-calibrated coadd with independent ZTF photometry using the [photometry quality checks](docs/photometry_qc.md).
-
-## Telluric correction
-
-After each flux-calibrated ALFOSC coadd, `combine_spectra.py` runs PypeIt 3
-with [the PCA configuration](telluric_ALFOSC.par). The first fit may download
-the model. Use `--no-telluric` to skip this step. If a fit fails, the original
-coadd remains usable. The original is the default for ASCII and photometry.
-
-To fit an existing coadd and rebuild its log without repeating the reduction,
-run this command from the reduction root.
+The correction applies over **6000–9000 Å**. Each run saves its corrected
+FITS, model, parameters and log under `telluric/<coadd filename>/fit-*/`.
+To refit an existing coadd, run the following command. Use `--maxiter` to
+override the default limit of 12 rejection cycles.
 
 ```bash
-python scripts/telluric_correction.py ZTF26acmksep_combine.fits --day 2026-12-19
+python scripts/telluric_correction.py "$coadd" --day "$day"
 ```
 
-The fit stops when rejection stabilizes or after 12 cycles. Use `--maxiter`
-to change the limit for a single refit.
-Open **Telluric** to compare the original and corrected spectra. The correction
-applies only at 6000–9000 Å. Each fit saves the model, corrected FITS, settings
-and log in its own directory under `telluric/<coadd filename>/`. After reviewing
-the [checks and limitations](docs/nightly_log.md#telluric-correction), request
-separate corrected ASCII files with
+Inspect transmission and the O₂ and H₂O residuals in **Telluric**.
+A separate corrected ASCII export requires the latest fit to pass the
+[quality checks](docs/nightly_log.md#telluric-correction) and every contributor
+to have confirmed in-slit placement. Pass the original coadd to the exporter.
 
 ```bash
-python scripts/convert_spec1d.py ZTF26acmksep_combine.fits \
-  datasets/2026-12-19-ZTF26acmksep.sky.pypeit --telluric --no-plot
+python scripts/convert_spec1d.py "$coadd" "$dataset" --telluric --no-plot
 ```
 
-The export requires a current fit that passes the checks and confirmed
-in-slit placement for every contributing exposure.
+### ASCII files and provenance
 
-## Converting to ASCII
+The exporter writes vacuum wavelength in Å, flux density in units of
+10⁻¹⁷ erg s⁻¹ cm⁻² Å⁻¹ and 1σ uncertainty from inverse variance. It sorts
+valid rows by wavelength and applies blue cutoffs of 3000, 3250, 3500, 3850
+and 4000 Å. `--wlen-min` changes the last cutoff. Existing files of the same
+name are overwritten. Omit `--no-plot` for the full spectrum and, when
+available, a second view from the chosen cutoff to 9000 Å.
 
-> scripts/convert_spec1d.py sci/2020-07-07-ZTF20aauoktk/spec1d_ALDg07009.fits datasets/2020-07-07-ZTF20aauoktk.pypeit
+Keep the original raw frames and the matching dataset configuration. A
+single-frame extraction also needs its trace catalogue. A OneSpec coadd
+needs its history and contributing `spec1d` files in the configured science
+directory. For a legacy external telluric correction that lost its history,
+supply the original coadd with `--coadd-parent`.
 
-Will create five text files `spec1d_ALDg07009_*.ascii` with different cut-offs in the blue. The default values are 3000, 3250, 3500, 3850 and 4000 Å. The last value can be tweaked with the keyword `--wlen-min`. Rows are sorted by wavelength, bad pixels are excluded, and uncertainties are computed from inverse variance. The text files contain observation metadata. The PDF and JPG show the full extraction and a separate inspection window from the chosen cutoff to 9000 Å when available.
+Check `--obs-name` and `--red-name` before export. Both default to Avinash
+Singh, and the exporter also includes Jesper Sollerman in `HOME_OBSERVER`.
+Quote names containing spaces. `EXPTIME` describes the first exposure,
+`INTTIME` sums the contributing exposure times and `NCOMBINE` counts them.
+The effective exposure can vary by pixel.
 
-The routine has two optional arguments `--obs-name` and `--red-name` to specify who performed the observations and who reduced the data. Write the name or list of names in quotation marks, e.g., `"John Doe"` or `"Jane Doe, John Doe"`.
+## Nightly reduction log
 
-For extractions, keep the companion catalogue and select a name or zero-based
-index with `--objid` if ambiguous. For a coadd, keep the original spec1d files
-in the configured science directory. A legacy external telluric correction that lost its
-history requires `--coadd-parent combined.fits`. Only documented ALFOSC
-single-frame extractions and recognizable OneSpec histories are supported.
-The first exposure sets EXPTIME. INTTIME sums contributing exposures.
-NCOMBINE counts those exposures. No per-pixel effective exposure is implied.
+Open `QA/nightly/YYYY-MM-DD/index.html` locally. On a desktop, successful
+dataset preparation or the first successful checked science extraction opens
+the log once per night. Later stages update it on disk. Reload the tab to see
+changes. Use `--open-log` or `--no-open-log` on those commands, or set
+`NOT_DRP_OPEN_LOG=0` for batch work.
+
+```bash
+# Open a saved log without rebuilding it
+python scripts/nightly_log.py 2024-12-07 --open-only
+
+# Rebuild offline from existing products, including after direct PypeIt runs
+python scripts/nightly_log.py 2024-12-07
+```
+
+Start in **Reduction Overview**. Check **Issues** and the **Reduction archive**
+for failed commands and stale files. Click a placement badge to see acquisition
+images or an **Exposure checks** row to inspect that exposure.
+
+| View | What to check |
+| --- | --- |
+| Acquisition and Extraction | Compare the catalogue position, observed peak and slit edges with the extracted trace and coadd membership. |
+| QC and Calibrations | Review [arc and sky residuals](docs/nightly_log.md#wavelengths), optimal versus boxcar flux, [slit losses](docs/nightly_log.md#slit-losses-at-the-observed-peak), zeropoints and throughput. |
+| Spectra and Telluric | Compare exposures, masks and the coadd with [ZTF g and r photometry](docs/nightly_log.md#ztf-comparison) and the atmospheric correction. |
+| Emission lines | Inspect [line candidates](docs/nightly_log.md#emission-lines), [Hα along the slit](docs/nightly_log.md#trace-review), [wings and flash features](docs/nightly_log.md#halpha-wings-and-flash-features) and [contamination checks](docs/nightly_log.md#contamination-checks). |
+| Downloads | Verify the source, calibration and wavelength cutoff before sharing FITS or ASCII products. |
+
+The adjacent `report.json` records measurements, flags and provenance.
+The log and its caches can contain private observing information. See the
+[nightly log guide](docs/nightly_log.md) for archived reductions, QC thresholds
+and linked files. Use `--refresh-photometry` for an online update of the public
+ZTF comparison. To test a coadd against independent photometry, follow the
+[photometry QC guide](docs/photometry_qc.md).
+
+### Host subtraction and absolute slit losses
+
+Each rebuild attempts host subtraction for eligible Grism 4 exposures. Open the
+exposure review to download the separate point-source FITS or see why the fit
+was withheld. Check the residual map and `VALID` mask in `SPECTRUM`. Compact
+host light can remain. `ERROR` is conditional on the fitted model and
+`MODEL_SPREAD` measures sensitivity to the model assumptions.
+
+**Absolute slit-loss correction is off by default.** To write an additional
+spectrum with the point-source flux and statistical errors divided by the
+model transmission, run
+
+```bash
+python scripts/nightly_log.py 2024-12-07 --absolute-slit-loss
+```
+
+For automatic refreshes during a reduction, set
+`export NOT_DRP_ABSOLUTE_SLIT_LOSS=1` and unset it afterwards. Standalone
+builds use the command-line flag. The [automatic products](docs/nightly_log.md#automatic-point-source-spectra)
+leave the PypeIt extraction, coadd and upload input intact. The separate
+[host extraction trial](docs/host_photometry.md) is for diagnostics only.
 
 ## Upload to Fritz
 
-ASCII exports record the requested target, raw inputs, placement, trace IDs
-and available calibration hashes. Outside-slit or mixed exposures are labelled
-`UNIDENTIFIED` and blocked by the upload helpers. Ambiguous, legacy and alias
-uploads require explicit review of the individual destination and file.
+ASCII exports record the requested target, raw inputs, trace IDs, placement
+and available calibration hashes. Outside-slit or mixed placements produce
+`OBJECT=UNIDENTIFIED` and `UPLOAD=BLOCKED`. Ambiguous, legacy and alias uploads
+require explicit review of the selected file and destination.
 
-Launch `jupyter lab` from the repository root in the `not-drp` environment and
-open `upload_fritz_avinash.ipynb`. Set the data directory, observing date, target,
-and file index. Use `fritz_object_name` if the Fritz/ZTF identifier differs from
-the name recorded in the spectrum. The `NEW` and `diffTNSZTF` variants are retained
-for existing workflows; the main notebook includes their group lookup and alias
-handling. `scripts/upload_fritz_pynot.ipynb` is for spectra reduced with PyNOT.
+1. Make `FRITZ_TOKEN` available in the environment before launching
+   `jupyter lab` from the repository root. Keep credentials out of notebook cells.
+2. Open [upload_fritz_avinash.ipynb](upload_fritz_avinash.ipynb). Set `path`,
+   `date`, `object_name` and `idx_file`. Set `fritz_object_name` if the destination
+   ID differs from the name in the file.
+3. Review the selected spectrum, observation date, `observer_ids`, `reducer_ids`
+   and recipient groups. The notebook uses the source's current groups plus
+   any explicit `extra_group_ids`. For a host spectrum, set `data["type"] = "host"`
+   before submission.
+4. The main notebook sends the request when you answer **`y`** at its final
+   prompt. Its `flag_submit` variable does not control that request. Clear
+   notebook outputs before committing.
 
-Authentication reads `os.environ["FRITZ_TOKEN"]`. Make that environment variable
-available before starting Jupyter; never paste credentials into notebook cells.
-The selected file supplies both upload contents and metadata. Both `KEY=value`
-and `KEY: value` metadata formats are accepted. Set `extra_group_ids`, `observer_ids` and `reducer_ids` in the setup cell. Only current groups are included by default. Inspect the recipient groups and
-attribution before confirming an upload. Notebook outputs are cleared in the
-repository; clear them again before committing executed notebooks.
+The [NEW](upload_fritz_avinashNEW.ipynb) and
+[diffTNSZTF](upload_fritz_avinash_diffTNSZTF.ipynb) variants remain available
+for existing workflows. For [PyNOT](https://github.com/jkrogager/PyNOT) reductions,
+use [upload_fritz_pynot.ipynb](scripts/upload_fritz_pynot.ipynb). Select one
+object extension per exposure in `inputs`. Review the masks, relative scales
+fitted over 4000–9000 Å and combination on the first wavelength grid.
+The errors omit scale uncertainty and covariance from interpolation.
 
-For PyNOT, choose one object extension per exposure in `inputs`. The
-notebook checks target and setup, prefers the selected extension’s metadata
-and sums the exposure times. It respects bad-pixel masks, interpolates onto
-the first wavelength grid and fits relative scales over 4000–9000 Å.
-Review the scaled inputs and combined spectrum before upload. The reported
-errors omit scale uncertainty and covariance between interpolated bins.
-
-Notes:
-* If you want to upload a host spectrum, change the keyword `type` from to `source` to `host` the `data` dictionary.
-  
-# Photometry
-
-Use [PyNOT](https://github.com/jkrogager/PyNOT) for that. I still need to write the documentation for doing aperture photometry and image subtraction.
-
-The experimental offline `phot_*` scripts have not been imported into the
-supported spectroscopy workflow. The LRIS helpers remain legacy code.
-
-## Development checks
+## Running the tests
 
 ```bash
 python -B -m unittest discover -s tests -v
 ```
 
-The focused checks use synthetic spectra and mocked Fink, TNS and Fritz requests. They do not
-reduce observing data, fit tellurics, generate plots, or upload spectra.
-
-See [multi-night validation](validation/README.md) for real-data and injection checks.
-
-See [CHANGELOG.md](CHANGELOG.md) for the imported changes and the
-[audit status and illustrations](docs/audit/README.md) for the original findings. The changelog records subsequent fixes.
+The [offline suite](.github/workflows/tests.yml) uses synthetic spectra and
+mocked network requests. It needs no observing archive or Fritz credentials.
+[Multi-night validation](validation/README.md) covers real reductions,
+injections and recovery trials using locally staged data. The LRIS helpers
+are legacy code. See the [changelog](CHANGELOG.md) for project history.
